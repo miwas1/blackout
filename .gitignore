@@ -39,3 +39,6 @@ __pycache__/
 # decides whether publishing it is compatible with licence clause 4.6(i).
 NOTES/gates.md
 NOTES/anomalies.md
+
+# Upstream SQLite source fetched by demos/sqlite/fetch.sh
+demos/sqlite/vendor/
