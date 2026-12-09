@@ -6,7 +6,7 @@ mount: /meter
 files:
   meterd:   ../../build/qnx-x86_64/meterd-fixed
   meterctl: ../../build/qnx-x86_64/meterctl
-setup:    meterd init
+setup:    meterd init --balance 10000
 workload: meterd recharge --token 4417-0092-5530 --amount 50000
 recover:  meterd recover
 acks:
@@ -16,4 +16,4 @@ rules:
     check: meterctl verify
   - name: an acknowledged recharge survives
     after_ack: recharge-ok
-    check: meterctl has-credit 50000
+    check: meterctl has-credit 60000
