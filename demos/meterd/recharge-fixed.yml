@@ -1,0 +1,19 @@
+# The fixed meter: one commit record carries the token and the new balance, is made
+# durable, and only then does the meter answer. Recovery replays the commit log.
+name: prepaid-meter-recharge-fixed
+disk_size: 64M
+mount: /meter
+files:
+  meterd:   ../../build/qnx-x86_64/meterd-fixed
+  meterctl: ../../build/qnx-x86_64/meterctl
+setup:    meterd init
+workload: meterd recharge --token 4417-0092-5530 --amount 50000
+recover:  meterd recover
+acks:
+  recharge-ok: 'RECHARGE OK'        # regex on the program's output
+rules:
+  - name: token used implies balance credited
+    check: meterctl verify
+  - name: an acknowledged recharge survives
+    after_ack: recharge-ok
+    check: meterctl has-credit 50000

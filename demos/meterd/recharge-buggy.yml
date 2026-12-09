@@ -1,0 +1,19 @@
+# The buggy meter: burns the token and fsyncs it, rewrites the balance, answers
+# "RECHARGE OK", and only then fsyncs the balance.
+name: prepaid-meter-recharge
+disk_size: 64M
+mount: /meter
+files:
+  meterd:   ../../build/qnx-x86_64/meterd-buggy
+  meterctl: ../../build/qnx-x86_64/meterctl
+setup:    meterd init
+workload: meterd recharge --token 4417-0092-5530 --amount 50000
+recover:  meterd recover
+acks:
+  recharge-ok: 'RECHARGE OK'        # regex on the program's output
+rules:
+  - name: token used implies balance credited
+    check: meterctl verify
+  - name: an acknowledged recharge survives
+    after_ack: recharge-ok
+    check: meterctl has-credit 50000
