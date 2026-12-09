@@ -116,15 +116,36 @@ brief's rule against such comparisons stands regardless, as the stricter positio
 - Free training: https://learning.qnx.com/
 - Support: QNX Discord, https://discord.gg/Jj4EkkrFTT ("the main support channel")
 
-## What this means for Blackout
+## Where the submission stands
 
-- The brief already matches the rules on deadline, criteria, licence and README contents.
-- The README needs a specific impact case (who loses what when a meter forgets a recharge)
-  and a plain statement of why this problem is specific to how QNX stores data.
-- The submission text must point at files and functions. Keep `docs/QNX_USAGE.md` current as
-  the engine is written, not at the end.
-- The video shows real QNX booting in QEMU and the report. No music, no third-party logos.
-- Open question for the owner: Phase 1 gate 2 records how the filesystem behaved on our
-  guest. Publishing that raw output could be read as a functional evaluation under 4.6(i).
-  Until decided, treat `NOTES/gates.md` as possibly private and let public documents cite
-  the QNX documentation for filesystem behaviour.
+Checked against "What must be submitted" above. Status on 9 December 2026.
+
+| Requirement | Status |
+| --- | --- |
+| Public repository on GitHub, GitLab or Bitbucket | Not yet. The repository is local only. |
+| Open-source licence the host detects | Ready: `LICENSE` is the unmodified Apache-2.0 text. |
+| Shows it genuinely builds for or runs on QNX 8.0 | Ready: target code built with `qcc`, every verdict from real QNX guests, real power cuts. See `README.md`. |
+| Build and run instructions naming QNX version, target and toolchain | Ready: top of `README.md` and its quick start. |
+| Evidence of QNX use, by file and function | Ready: `docs/QNX_USAGE.md`. |
+| Text description | Not written. |
+| Demo video, under three minutes, public on YouTube | Not made. No music, no third-party logos. |
+| Category chosen on the form | Developer Tooling & Host Tools. |
+
+Bonus prizes:
+
+- **Best use of QNX-specific Technologies** needs no separate entry. What we would point to:
+  the Power-Safe snapshot model, the snapshot hold devctl (tracked by the interposer and used
+  as a fix in the second demo), and `LD_PRELOAD` interposition on a QNX process.
+- **Best Codelab / Tutorial** needs a tutorial URL on the form. Not written.
+
+## Open question for the owner
+
+Phase 1 recorded how the filesystem behaved on our guest (which calls complete a snapshot,
+what a cut leaves). Publishing that raw output could be read as a functional evaluation under
+clause 4.6(i). So `NOTES/gates.md` is kept out of git, and the public documents cite the QNX
+documentation for filesystem behaviour and report only findings about the programs under test.
+
+The owner's plan cites an organiser answer on the hackathon forum about publishing
+measurements (topic 45882) and reads it as allowing results about an entrant's own software.
+That page refused our fetch, so it has not been read here. If it says that, it supports the
+approach above.
