@@ -1,0 +1,18 @@
+# Vehicle infotainment app update, buggy: the active-version pointer is switched while the new bundle is still being written.
+name: infotainment-app-update
+disk_size: 64M
+mount: /apps
+files:
+  appupd:    ../../build/qnx-x86_64/appupd-buggy
+  applaunch: ../../build/qnx-x86_64/applaunch
+setup:    appupd init
+workload: appupd install 2
+recover:  appupd recover
+acks:
+  update-complete: 'UPDATE COMPLETE'
+rules:
+  - name: the launcher can start a complete version
+    check: applaunch start
+  - name: a completed update starts the new version
+    after_ack: update-complete
+    check: applaunch start --require 2

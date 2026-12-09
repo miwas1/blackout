@@ -1,0 +1,18 @@
+# Vehicle infotainment app update, fixed: the whole bundle is durable before the pointer is replaced with a rename.
+name: infotainment-app-update-fixed
+disk_size: 64M
+mount: /apps
+files:
+  appupd:    ../../build/qnx-x86_64/appupd-fixed
+  applaunch: ../../build/qnx-x86_64/applaunch
+setup:    appupd init
+workload: appupd install 2
+recover:  appupd recover
+acks:
+  update-complete: 'UPDATE COMPLETE'
+rules:
+  - name: the launcher can start a complete version
+    check: applaunch start
+  - name: a completed update starts the new version
+    after_ack: update-complete
+    check: applaunch start --require 2
