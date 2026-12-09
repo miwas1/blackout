@@ -15,7 +15,10 @@ TARGETS := $(OUT)/libblackout.so $(OUT)/blackout-helper \
            $(OUT)/meterd-buggy $(OUT)/meterd-fixed $(OUT)/meterctl \
            $(OUT)/cfgupd-buggy $(OUT)/cfgupd-hold $(OUT)/cfgcheck
 
-all: $(TARGETS)
+.DEFAULT_GOAL := all
+include demos/usecases.mk
+
+all: $(TARGETS) $(USECASES)
 
 $(OUT):
 	mkdir -p $@
