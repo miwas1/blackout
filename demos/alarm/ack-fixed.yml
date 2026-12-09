@@ -1,0 +1,18 @@
+# Patient monitor alarm audit trail, fixed: the audit record is durable first, and recovery replays it. Synthetic alarms.
+name: alarm-audit-trail-fixed
+disk_size: 64M
+mount: /alarm
+files:
+  alarmd:     ../../build/qnx-x86_64/alarmd-fixed
+  alarmcheck: ../../build/qnx-x86_64/alarmcheck
+setup:    alarmd init
+workload: alarmd ack 7 42
+recover:  alarmd recover
+acks:
+  ack-saved: 'ACK SAVED'
+rules:
+  - name: a displayed acknowledgment has its audit record
+    check: alarmcheck audit
+  - name: a saved acknowledgment survives with its audit record
+    after_ack: ack-saved
+    check: alarmcheck saved 7 42
