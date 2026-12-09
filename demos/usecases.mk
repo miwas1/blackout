@@ -22,3 +22,25 @@ $(OUT)/diaglog-fixed: demos/diaglog/diaglog.c demos/diaglog/diaglog.h | $(OUT)
 
 $(OUT)/diagread: demos/diaglog/diagread.c demos/diaglog/diaglog.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -o $@ $<
+
+USECASES += $(OUT)/tqueue-buggy $(OUT)/tqueue-fixed $(OUT)/tqcheck
+
+$(OUT)/tqueue-buggy: demos/tqueue/tqueue.c demos/tqueue/tqueue.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
+
+$(OUT)/tqueue-fixed: demos/tqueue/tqueue.c demos/tqueue/tqueue.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -DTQ_FIXED -o $@ $<
+
+$(OUT)/tqcheck: demos/tqueue/tqcheck.c demos/tqueue/tqueue.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
+
+USECASES += $(OUT)/alarmd-buggy $(OUT)/alarmd-fixed $(OUT)/alarmcheck
+
+$(OUT)/alarmd-buggy: demos/alarm/alarmd.c demos/alarm/alarm.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
+
+$(OUT)/alarmd-fixed: demos/alarm/alarmd.c demos/alarm/alarm.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -DALARM_FIXED -o $@ $<
+
+$(OUT)/alarmcheck: demos/alarm/alarmcheck.c demos/alarm/alarm.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
