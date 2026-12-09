@@ -1,0 +1,19 @@
+# The careful-looking updater: each file is replaced with temporary file, fsync, rename.
+# Each file alone is never torn, but the pair can come back half old and half new.
+name: gateway-config-update
+disk_size: 64M
+mount: /cfg
+files:
+  cfgupd:   ../../build/qnx-x86_64/cfgupd-buggy
+  cfgcheck: ../../build/qnx-x86_64/cfgcheck
+setup:    cfgupd init
+workload: cfgupd apply 2
+recover:  cfgupd recover
+acks:
+  applied: 'CONFIG APPLIED'
+rules:
+  - name: network and credentials are the same version
+    check: cfgcheck consistent
+  - name: an acknowledged configuration survives
+    after_ack: applied
+    check: cfgcheck version-at-least 2

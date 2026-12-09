@@ -1,0 +1,19 @@
+# The QNX way: the whole update runs inside a Power-Safe snapshot hold, then one fsync
+# makes both files durable together. No power cut can come back to the middle of it.
+name: gateway-config-update-fixed
+disk_size: 64M
+mount: /cfg
+files:
+  cfgupd:   ../../build/qnx-x86_64/cfgupd-hold
+  cfgcheck: ../../build/qnx-x86_64/cfgcheck
+setup:    cfgupd init
+workload: cfgupd apply 2
+recover:  cfgupd recover
+acks:
+  applied: 'CONFIG APPLIED'
+rules:
+  - name: network and credentials are the same version
+    check: cfgcheck consistent
+  - name: an acknowledged configuration survives
+    after_ack: applied
+    check: cfgcheck version-at-least 2
