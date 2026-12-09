@@ -61,6 +61,27 @@ def finding_sentences(f, n):
     return ["The rule already fails on the disk before the workload starts. Check the setup."]
 
 
+def live_sentence(f):
+    """What a real power cut showed for a finding, or None if there is nothing to say."""
+    live = f.get("live")
+    if not live or live["status"] == "not run":
+        return None
+    where = ("before the first call" if live["after_call"] == 0
+             else "right after call %d" % live["after_call"])
+    how = ("The program was stopped %s and left for longer than the snapshot period, then the "
+           "virtual machine was killed." if live["waited_for_timer"]
+           else "The virtual machine was killed %s.") % where
+    if live["status"] == "confirmed":
+        return "Confirmed by a real power cut. %s A fresh QNX guest came back to this state." % how
+    if live["status"] == "other state":
+        return ("A real power cut was tried. %s The guest came back to the state after call %d, "
+                "which the model also allows there." % (how, live["matching_calls"][0]))
+    if live["status"] == "not analysed":
+        return "A real power cut was tried. %s The disk it left could not be analysed." % how
+    return ("A real power cut was tried. %s The guest came back to a state the model did not "
+            "predict for that point." % how)
+
+
 def headline(doc):
     count = len(doc["findings"])
     if count:
