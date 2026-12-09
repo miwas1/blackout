@@ -1,6 +1,7 @@
 # Phase 0: environment
 
-Run on 9 Dec 2026. Host: Ubuntu 26.04.1 LTS on WSL2, kernel 6.18.33.2-microsoft-standard-WSL2,
+Run on 9 Dec 2026. Output is quoted as captured, except that the local account name is
+replaced by `user`. Host: Ubuntu 26.04.1 LTS on WSL2, kernel 6.18.33.2-microsoft-standard-WSL2,
 8 CPUs, 15 GB RAM. Re-check at any time with `scripts/check-env.sh`.
 
 ## Status
@@ -51,7 +52,7 @@ sudo: interactive authentication is required
 $ ls -l /dev/kvm
 crw-rw---- 1 root kvm 10, 232 Dec  7 08:12 /dev/kvm
 $ id
-uid=1000(devnexx) gid=1000(devnexx) groups=1000(devnexx),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users)
+uid=1000(user) gid=1000(user) groups=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users)
 $ getent group kvm
 kvm:x:991:
 $ grep -m1 -o -E 'vmx|svm' /proc/cpuinfo
@@ -142,17 +143,17 @@ Consequences to carry into Phase 1 and the model:
 
 ```
 $ ./scripts/check-env.sh
-PASS  QNX SDP environment script found at /home/devnexx/qnx800/qnxsdp-env.sh
+PASS  QNX SDP environment script found at /home/user/qnx800/qnxsdp-env.sh
 PASS  qcc builds for x86_64 (ELF 64-bit LSB pie executable, x86-64)
 PASS  mkqnximage found
 PASS  QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)
 PASS  QEMU supports the blklogwrites block driver
 PASS  qemu-img found
 PASS  qemu-io found
-PASS  KVM: devnexx is in group kvm (not active in this shell; use 'sg kvm -c ...' or log in again)
+PASS  KVM: user is in group kvm (not active in this shell; use 'sg kvm -c ...' or log in again)
 Environment ready.
 $ qcc -V
-cc: targets available in /home/devnexx/qnx800/host/linux/x86_64/etc/qcc:
+cc: targets available in /home/user/qnx800/host/linux/x86_64/etc/qcc:
 	12.2.0,gcc_ntox86_64_gpp
 	12.2.0,gcc_ntoaarch64le_cxx
 	12.2.0,gcc_ntoaarch64le
@@ -238,7 +239,7 @@ Ubuntu has no `sg` or `newgrp`. A fresh WSL session does have the group:
 
 ```
 $ wsl.exe -d Ubuntu-26.04 -e bash -c 'id -nG; test -w /dev/kvm && echo writable'
-devnexx adm cdrom sudo dip plugdev users kvm
+user adm cdrom sudo dip plugdev users kvm
 writable
 ```
 
