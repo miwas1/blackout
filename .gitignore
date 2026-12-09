@@ -1,0 +1,36 @@
+# QNX-provided material must never be committed (licence). The README says how to obtain it.
+# Guest images, boot images and anything mkqnximage generates:
+*.img
+*.raw
+*.qcow2
+*.ifs
+*.vmdk
+/guest/
+local/
+output/
+
+# Licence files and keys
+*.lic
+*licen[cs]e*key*
+
+# Blackout run output: write logs, rebuilt disk states, reports from local runs
+/runs/
+/work/
+*.log
+
+# Build products (target side is built with qcc; rebuild, do not commit)
+build/
+*.o
+*.so
+*.a
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
