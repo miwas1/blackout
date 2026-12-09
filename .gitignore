@@ -34,3 +34,8 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# Phase 1 raw evidence of filesystem behaviour on our guest. Kept local until the owner
+# decides whether publishing it is compatible with licence clause 4.6(i).
+NOTES/gates.md
+NOTES/anomalies.md
