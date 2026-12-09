@@ -1,4 +1,4 @@
-"""Command line: blackout run, replay, report, cut, confirm.
+"""Command line: blackout run, replay, report, cut, confirm, compare.
 
 Exit status: 0 no findings, 1 findings, 2 the run itself failed (bad scenario, missing
 prerequisite, guest trouble), 3 no findings but some disk states could not be analysed.
@@ -161,6 +161,11 @@ def main(argv=None):
                        help="first leave the guest alone past the snapshot period, so the "
                             "periodic snapshot lands on that point")
 
+    p_compare = sub.add_parser("compare", help="one page showing two saved runs together")
+    p_compare.add_argument("first", help="results directory, for example the buggy build's run")
+    p_compare.add_argument("second", help="results directory, for example the fixed build's run")
+    p_compare.add_argument("-o", "--out", help="HTML file to write (default: beside the first run)")
+
     p_confirm = sub.add_parser("confirm", help="run a real power cut for every finding that has one")
     p_confirm.add_argument("results", help="results directory of an earlier run")
     p_confirm.add_argument("-j", "--jobs", type=int, default=2, help="cuts to run at once (default 2)")
@@ -168,6 +173,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         say = lambda s: print("  " + s, file=sys.stderr)  # noqa: E731
+        if args.command == "compare":
+            print(pipeline.compare(args.first, args.second, args.out))
+            return 0
         if args.command == "report":
             doc = pipeline.rereport(args.results)
         elif args.command == "cut":
