@@ -101,7 +101,8 @@ WAL mode is left out: it shares state through mmap, which the interposer does no
 
 ## 2026-12-09: ideas taken from the owner's implementation plan, on the brief's engine
 
-`Blackout-Implementation-Plan.md` arrived in the repository during Phase 2. It describes a
+The owner's implementation plan (now in `docs/plan/`) arrived in the repository during
+Phase 2. It describes a
 different engine (a host disk service over NBD, a guest agent, receipts relayed by an external
 client) and a larger product. After comparing the two with the owner, work continued on the
 brief's engine, which is built and is the one that produces a state for every call.

@@ -5,12 +5,16 @@ answers: if power is cut at any moment, does a program storing data on QNX come 
 
 **Read [docs/BRIEF.md](docs/BRIEF.md) first.** It is the kickoff brief, saved verbatim: the
 model, the pipeline, the phases, the gates and the demos. Do not work from memory of it.
+Then read [docs/DESIGN.md](docs/DESIGN.md): how the tool works as built, and the map of every
+other document.
 
 Deadlines: submission closes 15 Dec 2026 20:00 Lagos (14:00 ET). Feature freeze noon 14 Dec.
 
 Where things go:
 
-- `docs/BRIEF.md`: the brief. `docs/HACKATHON.md`: what the hackathon's own rules and resources pages say.
+- `docs/BRIEF.md`: the brief. `docs/DESIGN.md`: the design as built. `docs/QNX_USAGE.md`: the QNX mechanism map.
+- `docs/HACKATHON.md`: what the hackathon's rules and licence say, and the submission checklist.
+- `docs/plan/`: the owner's implementation plan and backlog, for a different design; the code follows the brief.
 - `NOTES/gates.md`: Phase 1 evidence (commands and raw output).
 - `NOTES/decisions.md`: any choice that differs from the brief, with the reason.
 - `NOTES/anomalies.md`: recovered states that contradict the model or that chkqnx6fs complains about.
@@ -28,11 +32,10 @@ Commands (QNX SDP at `~/qnx800`, guest image in `guest/`, both outside git):
 - `make test` runs the Linux-only unit tests of the host logic.
 
 Layout: `blackout/` host engine (Python, stdlib only), `target/` interposer and helper (C),
-`demos/` the three demos (meter, gateway config, SQLite ledger) and their scenarios, `docs/QNX_USAGE.md` the QNX mechanism map.
+`demos/` the three demos (meter, gateway config, SQLite ledger) and their scenarios.
 `NOTES/gates.md` is deliberately untracked (see `.gitignore`).
-`Blackout-Implementation-Plan.md` and `Blackout-Agent-Backlog.csv` are the owner's planning
-documents for a different design; the code follows the brief (see `NOTES/decisions.md`).
-Commit one functional piece at a time, naming files explicitly.
+Commit one functional piece at a time, naming files explicitly. When behaviour changes, update
+`docs/DESIGN.md`, `docs/QNX_USAGE.md` and the README in the same piece of work.
 
 ## Rules (repeated from the brief)
 
