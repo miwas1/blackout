@@ -1,0 +1,22 @@
+# Vehicle diagnostic log rotation, buggy: the active log is renamed to a segment and logging continues before the index names that segment.
+name: diagnostic-log-rotation
+disk_size: 64M
+mount: /dlog
+files:
+  diaglog:  ../../build/qnx-x86_64/diaglog-buggy
+  diagread: ../../build/qnx-x86_64/diagread
+setup:    diaglog init
+workload: diaglog shutdown
+recover:  diaglog recover
+acks:
+  saved-4: 'EVENT SAVED id=4'
+  saved-5: 'EVENT SAVED id=5'
+rules:
+  - name: every event is readable, in order, exactly once
+    check: diagread verify
+  - name: event 4, reported saved, is readable
+    after_ack: saved-4
+    check: diagread has 4
+  - name: event 5, reported saved, is readable
+    after_ack: saved-5
+    check: diagread has 5
