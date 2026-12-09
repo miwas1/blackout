@@ -65,3 +65,13 @@ under test cannot be mounted there. Scenarios therefore have two extra keys: `mo
 the fs-qnx6 data disk is mounted, e.g. `/meter`) and `files` (guest name: host path, relative
 to the scenario file). The files are copied to a directory on the guest's PATH, so commands
 are written `meterd init` rather than `/data/meterd init`. Everything else is as in the brief.
+
+## 2026-12-09: the fixed meterd uses a commit log, and no snapshot hold
+
+Brief: the fixed build "writes one commit record carrying both, makes it durable, then acks",
+and the hold devctl is "wanted for the fixed demo".
+
+The fixed build does exactly the first: one write of one record, fsync, ack; recovery replays
+the log. That needs no hold, and it is the portable fix. The hold is tracked by the
+interposer and the model and was checked in Phase 1; a third build that fixes the meter with
+a hold instead is left for Phase 3.
