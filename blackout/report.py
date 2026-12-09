@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 
 from . import __version__, model
 from .explain import (CLASS_BLURB, call_label, cell_statuses, cut_range, finding_sentences,
-                      headline)
+                      headline, live_sentence)
 
 STATUS_WORDS = {
     "ok": "holds",
@@ -161,6 +161,8 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .finding .blurb{color:var(--ink2);font-size:13px}
 .says{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:13px;margin:8px 0}
 .says dt{color:var(--ink2)}.says dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace}
+.live{display:flex;gap:8px;align-items:flex-start;border-left:3px solid var(--good);padding:4px 10px;margin:8px 0;font-size:14px}
+.live .ic{color:var(--good-text);margin-top:3px}
 .cmd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .cmd code{background:var(--code);padding:4px 8px;border-radius:6px}
 button.small{font:inherit;font-size:12px;border:1px solid var(--axis);background:var(--surface);color:var(--ink);border-radius:6px;padding:2px 9px;cursor:pointer}
@@ -386,6 +388,12 @@ def render_html(doc, out_dir):
         if f.get("detail"):
             w("<dt>check says</dt><dd>%s</dd>" % _e(f["detail"].splitlines()[0]))
         w("</dl>")
+        if live_sentence(f):
+            confirmed = f["live"]["status"] == "confirmed"
+            w('<p class="live">%s<span><b>%s</b> %s</span></p>'
+              % (_icon("ok" if confirmed else "q"),
+                 "Observed, not only reconstructed." if confirmed else "Live cut.",
+                 _e(live_sentence(f))))
         replay = "blackout replay %s %d" % (out_dir, k)
         w('<div class="cmd"><code>%s</code><button class="small" data-copy="%s">Copy</button>'
           '<button class="small goto" data-k="%d">Show on timeline</button></div>' % (_e(replay), _e(replay), k))
@@ -396,6 +404,38 @@ def render_html(doc, out_dir):
     if doc["not_analysed"]:
         w('<p class="hint">Not analysed: %d state(s) could not be checked or mounted and are left out '
           "of every verdict: %s.</p>" % (len(doc["not_analysed"]), _e(", ".join(doc["not_analysed"]))))
+
+    # ---- live power cuts
+    if doc.get("live_cuts"):
+        w('<section class="card"><details><summary>Real power cuts run against this scenario (%d)'
+          "</summary>" % len(doc["live_cuts"]))
+        w('<p class="hint" style="margin-top:8px">Each of these ran the workload again on a fresh QNX '
+          "guest, stopped the program at one call, killed the virtual machine, and booted a new "
+          "guest on the disk that was left. Nothing in them is reconstructed.</p>")
+        for cut in doc["live_cuts"]:
+            t = cut["after_call"]
+            w("<h3>Power cut %s%s</h3>" % (_e(cut_range(t, t, n)),
+                                            ", after waiting past the snapshot period"
+                                            if cut["waited_for_timer"] else ""))
+            w('<dl class="says"><dt>program had printed</dt><dd>%s</dd>'
+              % _e(cut["program_output"].strip() or "(nothing)"))
+            if not cut["analysed"]:
+                w("<dt>result</dt><dd>not analysed: the disk could not be checked or mounted</dd></dl>")
+                continue
+            w("<dt>recovery says</dt><dd>%s</dd>" % _e(cut["recover"]["output"] or "(nothing)"))
+            for rule in scn["rules"]:
+                outcome = cut["rules"][rule["name"]]
+                w("<dt>%s</dt><dd>%s</dd>" % (_e(rule["name"]),
+                                              _e(outcome["output"] or ("holds" if outcome["ok"] else "broken"))))
+            if cut.get("matching_calls"):
+                names = " and ".join("before the workload" if k == 0 else "after call %d" % k
+                                     for k in cut["matching_calls"])
+                w("<dt>reconstruction</dt><dd>predicted this: same %s as the rebuilt state %s</dd>"
+                  % ("output" if cut.get("match") == "exact" else "verdicts", _e(names)))
+            else:
+                w("<dt>reconstruction</dt><dd>no rebuilt state the model allows here gives this outcome</dd>")
+            w("</dl>")
+        w("</details></section>")
 
     # ---- table view
     w('<section class="card"><details><summary>All calls as a table</summary><table><thead><tr>'
