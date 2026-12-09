@@ -75,3 +75,13 @@ The fixed build does exactly the first: one write of one record, fsync, ack; rec
 the log. That needs no hold, and it is the portable fix. The hold is tracked by the
 interposer and the model and was checked in Phase 1; a third build that fixes the meter with
 a hold instead is left for Phase 3.
+
+## 2026-12-09: program output and trace share one append-only file
+
+Brief: the interposer "records ack events".
+
+The interposer does not look at the program's output. Blackout points the program's stdout
+and stderr, and the interposer's trace, at one file opened for append on the guest's system
+disk. The order of bytes in that file is the order of events, so the host places each ack
+between two calls by matching the scenario's pattern against the output. An ack counts from
+the moment its bytes leave the process, which for buffered stdio is the flush.
