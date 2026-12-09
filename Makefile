@@ -11,7 +11,8 @@ QCCFLAGS ?= -Vgcc_ntox86_64 -Wall -Wextra -O2
 OUT      := build/qnx-x86_64
 
 TARGETS := $(OUT)/libblackout.so $(OUT)/blackout-helper \
-           $(OUT)/meterd-buggy $(OUT)/meterd-fixed $(OUT)/meterctl
+           $(OUT)/meterd-buggy $(OUT)/meterd-fixed $(OUT)/meterctl \
+           $(OUT)/cfgupd-buggy $(OUT)/cfgupd-hold $(OUT)/cfgcheck
 
 all: $(TARGETS)
 
@@ -31,6 +32,15 @@ $(OUT)/meterd-fixed: demos/meterd/meterd.c demos/meterd/meter.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -DMETER_FIXED -o $@ $<
 
 $(OUT)/meterctl: demos/meterd/meterctl.c demos/meterd/meter.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
+
+$(OUT)/cfgupd-buggy: demos/config/cfgupd.c demos/config/config.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
+
+$(OUT)/cfgupd-hold: demos/config/cfgupd.c demos/config/config.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -DCFG_HOLD -o $@ $<
+
+$(OUT)/cfgcheck: demos/config/cfgcheck.c demos/config/config.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -o $@ $<
 
 test:
