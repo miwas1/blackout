@@ -23,3 +23,16 @@ attach the logged data disk or a QMP socket. Our command copies its machine, dis
 random-device arguments and replaces the bridge with QEMU user-mode networking and a
 forwarded SSH port. The system disk is always a throwaway qcow2 overlay, so the built image
 is never modified.
+
+## 2026-12-09: "after call k" is found by marker blocks, not by pausing the VM
+
+Brief: two candidates, choose by experiment.
+
+The data disk carries a second, small raw partition. After call k the interposer writes a
+marker block there. The write goes through the same logged disk, so it sits in the write log
+in order with everything else, and D(k) is the log replayed up to that entry. No host and
+guest coordination and no QMP pause are needed. The data disk's partition table is written
+on the host before the first boot; rebuild starts from that initial image, not from zeros.
+
+Consequence: two states with the same files can differ in the marker block, so states are
+de-duplicated by hashing the filesystem partition only.
