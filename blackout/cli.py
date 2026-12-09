@@ -1,4 +1,8 @@
-"""Command line: blackout run, blackout replay, blackout report."""
+"""Command line: blackout run, blackout replay, blackout report.
+
+Exit status: 0 no findings, 1 findings, 2 the run itself failed (bad scenario, missing
+prerequisite, guest trouble), 3 no findings but some disk states could not be analysed.
+"""
 import argparse
 import os
 import re
@@ -13,6 +17,13 @@ MARK = {"ok": "ok", "certain": "FAIL", "timer": "FAIL", "na": "-", "unknown": "?
 
 def _slug(name):
     return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "scenario"
+
+
+def exit_status(doc):
+    """0 clean, 1 confirmed findings, 3 no findings but some states could not be analysed."""
+    if doc["findings"]:
+        return 1
+    return 3 if doc["not_analysed"] else 0
 
 
 def print_summary(doc, out=sys.stdout):
@@ -116,7 +127,7 @@ def main(argv=None):
             return pipeline.replay(args.results, args.state, GuestImage.locate(),
                                    command=args.command, say=lambda s: print(s, file=sys.stderr))
         print_summary(doc)
-        return 1 if doc["findings"] or doc["not_analysed"] else 0
+        return exit_status(doc)
     except (scenario.ScenarioError, pipeline.PipelineError, GuestError, FileNotFoundError) as exc:
         print("blackout: " + str(exc), file=sys.stderr)
         return 2

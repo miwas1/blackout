@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from blackout import explain, model  # noqa: E402
+from blackout import cli, explain, model  # noqa: E402
 
 
 def finding(cls, calls, first, last, certain, ack=None, ack_after=None):
@@ -43,6 +43,14 @@ class Wording(unittest.TestCase):
     def test_call_label_drops_the_mount_point(self):
         call = {"name": "rename", "detail": "/cfg/a.tmp -> /cfg/a"}
         self.assertEqual(explain.call_label(call, "/cfg"), "rename a.tmp -> a")
+
+
+class ExitStatus(unittest.TestCase):
+    def test_exit_status(self):
+        self.assertEqual(cli.exit_status({"findings": [], "not_analysed": []}), 0)
+        self.assertEqual(cli.exit_status({"findings": [{}], "not_analysed": []}), 1)
+        self.assertEqual(cli.exit_status({"findings": [{}], "not_analysed": ["s1"]}), 1)
+        self.assertEqual(cli.exit_status({"findings": [], "not_analysed": ["s1"]}), 3)
 
 
 class Cells(unittest.TestCase):
