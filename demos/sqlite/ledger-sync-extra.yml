@@ -1,0 +1,18 @@
+# Upstream SQLite 3.55.0 on fs-qnx6: one transfer inside a transaction, in SQLite's default
+# rollback-journal mode, with PRAGMA synchronous=EXTRA.
+name: sqlite-ledger-sync-extra
+disk_size: 64M
+mount: /ledger
+files:
+  ledger: ../../build/qnx-x86_64/ledger
+setup:    ledger --sync=extra init
+workload: ledger --sync=extra transfer 1 250
+recover:  ledger recover
+acks:
+  transfer-ok: 'TRANSFER OK id=1'
+rules:
+  - name: the database is intact and the books balance
+    check: ledger verify
+  - name: an acknowledged transfer survives
+    after_ack: transfer-ok
+    check: ledger has-transfer 1
