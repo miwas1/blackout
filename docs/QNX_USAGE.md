@@ -28,6 +28,7 @@ Tested with: QNX SDP 8.0 (QNX OS 8.0.0), target x86_64 in QEMU, toolchain `qcc` 
 | `dlsym(RTLD_NEXT, ...)` against QNX libc | [target/libblackout.c](../target/libblackout.c): `bo_setup` | Finds the real `open`, `write`, `pwrite`, `writev`, `ftruncate`, `rename`, `unlink`, `mkdir`, `link`, `fsync`, `fdatasync`, `sync`, `devctl` and others. |
 | QNX libc's `fopen` does not call the exported `open` | [target/libblackout.c](../target/libblackout.c): `fopen`, `freopen` | Found by experiment on the guest: stdio's writes reach the `write` wrapper, its opens do not reach `open`. So `fopen` and `freopen` are wrapped as well. |
 | Raw block device write with `O_SYNC` | [target/libblackout.c](../target/libblackout.c): `write_marker` | A 512-byte marker goes to the raw partition of the same disk after each forced snapshot. It lands in the host's write log in order, which is how the host finds "after call k". |
+| Stopping a QNX process at an exact call, for a real power cut | [target/libblackout.c](../target/libblackout.c): `maybe_cut`, `calls_so_far`, `bo_exit` | In cut mode (`BLACKOUT_CUT_BEFORE`) the interposer forces nothing. It counts the run's calls across processes and stops the program just before the chosen one, or in its exit handler when the cut comes after the last call. |
 | `sync()` is not treated as durable | [target/libblackout.c](../target/libblackout.c): `sync` | POSIX lets `sync()` return before the data is written. It is traced as an ordinary call; only `fsync` and `fdatasync` count as the program's own sync. |
 
 ## The guest and the toolchain
@@ -39,6 +40,8 @@ Tested with: QNX SDP 8.0 (QNX OS 8.0.0), target x86_64 in QEMU, toolchain `qcc` 
 | Booting the image's IFS with QEMU's `-kernel`, system disk on IDE | [blackout/guest.py](../blackout/guest.py): `Guest.start` | Each guest boots on a throwaway overlay of the system disk. |
 | `devb-eide` passes filesystem flushes to the device | [blackout/guest.py](../blackout/guest.py): `logged_disk` | The disk under test is the second IDE disk, attached through QEMU's `blklogwrites`, so the host log holds every write and flush the guest issued. |
 | A power cut | [blackout/guest.py](../blackout/guest.py): `Guest.kill` | QEMU is killed; the guest gets no chance to shut down. |
+| A real power cut at a chosen call, and what QNX comes back with | [blackout/pipeline.py](../blackout/pipeline.py): `live_cut`, `link_live` | `blackout cut` and `blackout confirm` run the workload again with nothing forced, kill QEMU at the chosen call, boot a fresh QNX guest on the disk that was left, and compare the outcome with the rebuilt state the model predicted. |
+| The periodic snapshot, for real | [blackout/pipeline.py](../blackout/pipeline.py): `SNAPSHOT_WAIT`, `live_plan` | To show a timer-gap finding for real, the stopped guest is left alone for longer than fs-qnx6's documented default snapshot period (`snapshot=`, 10 seconds) before the cut. |
 | Running the program's own recovery and the rules on QNX | [blackout/pipeline.py](../blackout/pipeline.py): `recover_one` | One fresh QNX guest per distinct disk state, several at a time. |
 | Dropping the developer into QNX on an exact disk | [blackout/pipeline.py](../blackout/pipeline.py): `replay` | `blackout replay <run> <k>` boots QNX on the disk after call k and opens a shell. |
 
