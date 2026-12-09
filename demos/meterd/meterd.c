@@ -1,7 +1,7 @@
 /*
  * meterd: demo prepaid electricity meter for Blackout. QNX 8.0, built with qcc.
  *
- *   meterd init
+ *   meterd init [--balance <units>]     start with an opening credit (default 0)
  *   meterd recharge --token <token> --amount <units>
  *   meterd recover          run at every boot, before the meter serves requests
  *   meterd status
@@ -50,14 +50,23 @@ static void say(const char *fmt, ...)
         die("stdout");
 }
 
-static int cmd_init(void)
+static int cmd_init(long long opening)
 {
-    put_file(meter_path("balance"), O_WRONLY | O_CREAT | O_TRUNC, "0\n");
-    put_file(meter_path("tokens.used"), O_WRONLY | O_CREAT | O_TRUNC, "");
+    char line[128], body[96];
+
+    /* The opening credit is a ledger entry like any other, so the books always add up. */
+    snprintf(line, sizeof line, "%lld\n", opening);
+    put_file(meter_path("balance"), O_WRONLY | O_CREAT | O_TRUNC, line);
+    snprintf(line, sizeof line, "%s %lld\n", METER_OPENING, opening);
+    put_file(meter_path("tokens.used"), O_WRONLY | O_CREAT | O_TRUNC, opening ? line : "");
 #ifdef METER_FIXED
-    put_file(meter_path("commit.log"), O_WRONLY | O_CREAT | O_TRUNC, "");
+    snprintf(body, sizeof body, "%s %lld %lld", METER_OPENING, opening, opening);
+    snprintf(line, sizeof line, "%s %08x\n", body, (unsigned)meter_crc32(body));
+    put_file(meter_path("commit.log"), O_WRONLY | O_CREAT | O_TRUNC, opening ? line : "");
+#else
+    (void)body;
 #endif
-    say("meter initialised, balance 0\n");
+    say("meter initialised, balance %lld\n", opening);
     return 0;
 }
 
@@ -223,17 +232,19 @@ static int cmd_status(void)
     else
         say("balance: %lld\n", balance);
     for (int i = 0; i < t.count; i++)
-        say("used token: %s %lld\n", t.token[i], t.amount[i]);
+        say("%s: %s %lld\n", strcmp(t.token[i], METER_OPENING) ? "used token" : "ledger",
+            t.token[i], t.amount[i]);
     return 0;
 }
 
 int main(int argc, char **argv)
 {
     const char *token = NULL;
-    long long amount = 0;
+    long long amount = 0, opening = 0;
 
     if (argc < 2) {
-        fprintf(stderr, "usage: meterd init | recharge --token T --amount N | recover | status\n");
+        fprintf(stderr, "usage: meterd init [--balance N] | recharge --token T --amount N | "
+                        "recover | status\n");
         return 2;
     }
     for (int i = 2; i + 1 < argc; i += 2) {
@@ -241,9 +252,11 @@ int main(int argc, char **argv)
             token = argv[i + 1];
         else if (strcmp(argv[i], "--amount") == 0)
             amount = atoll(argv[i + 1]);
+        else if (strcmp(argv[i], "--balance") == 0)
+            opening = atoll(argv[i + 1]);
     }
     if (strcmp(argv[1], "init") == 0)
-        return cmd_init();
+        return cmd_init(opening);
     if (strcmp(argv[1], "recover") == 0)
         return cmd_recover();
     if (strcmp(argv[1], "status") == 0)

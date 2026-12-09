@@ -3,7 +3,7 @@
  * Blackout runs these as the scenario's rules on every recovered disk; exit 0 means the
  * rule holds.
  *
- *   meterctl verify            the balance equals the total of all used tokens
+ *   meterctl verify            the balance equals the ledger's total: opening credit plus used tokens
  *   meterctl has-credit <n>    the balance is at least n
  */
 #include "meter.h"
@@ -12,19 +12,23 @@ static int verify(void)
 {
     struct meter_tokens t;
     long long balance, total = 0;
+    int tokens = 0;
 
     meter_read_tokens(&t);
-    for (int i = 0; i < t.count; i++)
+    for (int i = 0; i < t.count; i++) {
         total += t.amount[i];
+        tokens += strcmp(t.token[i], METER_OPENING) != 0;
+    }
     if (meter_read_balance(&balance) == -1) {
         printf("FAIL: the balance file is missing or unreadable\n");
         return 1;
     }
     if (balance != total) {
-        printf("FAIL: %d used token(s) worth %lld, but the balance is %lld\n", t.count, total, balance);
+        printf("FAIL: the ledger adds up to %lld with %d used token(s), but the balance is %lld\n",
+               total, tokens, balance);
         return 1;
     }
-    printf("OK: balance %lld matches %d used token(s)\n", balance, t.count);
+    printf("OK: balance %lld matches the ledger, %d used token(s)\n", balance, tokens);
     return 0;
 }
 

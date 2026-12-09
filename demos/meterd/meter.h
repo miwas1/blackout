@@ -5,11 +5,12 @@
  * (METER_DIR, default /meter):
  *
  *   balance       remaining credit as one decimal number and a newline
- *   tokens.used   one line per recharge token already spent: "<token> <amount>"
+ *   tokens.used   the ledger: one line per credit, "<token> <amount>". The opening credit
+ *                 is the entry named "opening"; every other entry is a spent recharge token.
  *   commit.log    fixed builds only: one line per recharge, "<token> <amount> <balance> <crc>"
  *
- * The invariant a meter must keep: the balance equals the sum of the amounts of all used
- * tokens (this demo has no consumption). A used token with no credit means the customer
+ * The invariant a meter must keep: the balance equals the sum of the ledger's amounts
+ * (this demo has no consumption). A used token with no credit means the customer
  * paid for nothing; credit with no used token means the token can be spent twice.
  */
 #ifndef METER_H
@@ -24,6 +25,7 @@
 
 #define METER_MAX_TOKENS 256
 #define METER_TOKEN_LEN 32
+#define METER_OPENING "opening"
 
 struct meter_tokens {
     int count;
