@@ -68,7 +68,7 @@ def headline(doc):
             % (count, "" if count == 1 else "s")
     if doc["not_analysed"]:
         return "No findings on the states that could be analysed; %d could not." % len(doc["not_analysed"])
-    return "No findings. Every rule holds on every state a power cut can leave."
+    return "No findings. Every rule holds on every disk a power cut can leave in this run."
 
 
 def cell_statuses(doc):
