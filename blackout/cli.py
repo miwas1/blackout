@@ -1,0 +1,126 @@
+"""Command line: blackout run, blackout replay, blackout report."""
+import argparse
+import os
+import re
+import sys
+
+from . import __version__, pipeline, scenario
+from .explain import call_label, cell_statuses, finding_sentences, headline
+from .guest import GuestError, GuestImage
+
+MARK = {"ok": "ok", "certain": "FAIL", "timer": "FAIL", "na": "-", "unknown": "?"}
+
+
+def _slug(name):
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "scenario"
+
+
+def print_summary(doc, out=sys.stdout):
+    def w(text=""):
+        print(text, file=out)
+
+    scn, calls, n = doc["scenario"], doc["calls"], len(doc["calls"])
+    rules = scn["rules"]
+    cells = cell_statuses(doc)
+    out_dir = doc["results_dir"]
+
+    w()
+    w("Blackout  %s" % scn["name"])
+    w("  target      QNX 8.0 x86_64 in QEMU, Power-Safe filesystem (fs-qnx6)")
+    w("  workload    %s" % scn["workload"])
+    w("  recorded    %d file-changing calls, %d of them the program's own sync, %d ack(s)"
+      % (n, sum(1 for c in calls if c["own_sync"]), len(doc["acks"])))
+    w("  checked     %d disk states (%d distinct), %d reachable (state, cut) pairs"
+      % (sum(1 for c in calls if c["state"]) + 1, len(doc["states"]), doc["pairs_checked"]))
+    w()
+    for i, r in enumerate(rules, 1):
+        w("  rule [%d]    %s%s" % (i, r["name"], "   (after ack '%s')" % r["after_ack"] if r["after_ack"] else ""))
+    w()
+
+    def marks(k):
+        if cells[rules[0]["name"]][k] == "hold":
+            return "no snapshot can land here (under a hold)"
+        return "  ".join("%-4s" % MARK[cells[r["name"]][k]] for r in rules)
+
+    acks_at = {}
+    for a in doc["acks"]:
+        acks_at.setdefault(a["after_call"], []).append(a["name"])
+    w("  %3s  %-46s %-12s  %s" % ("k", "call", "state", "  ".join("[%d] " % i for i in range(1, len(rules) + 1))))
+    w("  %3d  %-46s %-12s  %s" % (0, "(before the workload)", doc["initial_state"], marks(0)))
+    for name in acks_at.get(0, []):
+        w("       >> ack '%s' went out here" % name)
+    for c in calls:
+        label = call_label(c, scn["mount"])
+        if c["own_sync"]:
+            label = label[:33] + "  <- own sync"
+        w("  %3d  %-46s %-12s  %s" % (c["k"], label[:46], c["state"] or "-", marks(c["k"])))
+        for name in acks_at.get(c["k"], []):
+            w("       >> ack '%s' went out here" % name)
+    w()
+
+    for note in doc["notes"]:
+        w("  note: " + note)
+    if doc["not_analysed"]:
+        w("  NOT ANALYSED: %d state(s) could not be checked or mounted and are left out: %s"
+          % (len(doc["not_analysed"]), ", ".join(doc["not_analysed"])))
+        w()
+
+    w("  RESULT: " + headline(doc))
+    for i, f in enumerate(doc["findings"], 1):
+        w()
+        w("  %d. %s  -  rule \"%s\"" % (i, f["class"].upper(), f["rule"]))
+        for sentence in finding_sentences(f, n):
+            w("     " + sentence)
+        for line in (f.get("recovery") or "").splitlines()[:2]:
+            w("     recovery says: " + line)
+        for line in (f.get("detail") or "").splitlines()[:3]:
+            w("     check says:    " + line)
+        w("     replay:        blackout replay %s %d" % (out_dir, f["calls"][0]))
+    w()
+    w("  report      %s" % os.path.join(out_dir, "report.html"))
+    w("  also        results.json and junit.xml in the same directory")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="blackout",
+        description="If power is cut at any moment, does a program that stores data on QNX "
+                    "come back correct?")
+    parser.add_argument("--version", action="version", version="blackout " + __version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_run = sub.add_parser("run", help="record a scenario on QNX and check every power-cut state")
+    p_run.add_argument("scenario", help="scenario file")
+    p_run.add_argument("-o", "--out", help="results directory (default: runs/<scenario name>)")
+    p_run.add_argument("-j", "--jobs", type=int, default=4, help="guests to run at once (default 4)")
+
+    p_replay = sub.add_parser("replay", help="boot QNX on one recorded state and open a shell")
+    p_replay.add_argument("results", help="results directory of an earlier run")
+    p_replay.add_argument("state", help="call number k (the disk after call k) or a state id")
+    p_replay.add_argument("-c", "--command", help="run this command on the guest instead of "
+                                                  "opening an interactive shell")
+
+    p_report = sub.add_parser("report", help="judge a saved run again and rewrite its reports")
+    p_report.add_argument("results", help="results directory of an earlier run")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "report":
+            doc = pipeline.rereport(args.results)
+        elif args.command == "run":
+            scn = scenario.load(args.scenario)
+            out_dir = args.out or os.path.join("runs", _slug(scn.name))
+            doc = pipeline.run(scn, out_dir, GuestImage.locate(), max(1, args.jobs),
+                               say=lambda s: print("  " + s, file=sys.stderr))
+        else:
+            return pipeline.replay(args.results, args.state, GuestImage.locate(),
+                                   command=args.command, say=lambda s: print(s, file=sys.stderr))
+        print_summary(doc)
+        return 1 if doc["findings"] or doc["not_analysed"] else 0
+    except (scenario.ScenarioError, pipeline.PipelineError, GuestError, FileNotFoundError) as exc:
+        print("blackout: " + str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
