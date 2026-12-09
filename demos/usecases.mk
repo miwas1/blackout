@@ -11,3 +11,14 @@ $(OUT)/appupd-fixed: demos/appupdate/appupd.c demos/appupdate/appupdate.h | $(OU
 
 $(OUT)/applaunch: demos/appupdate/applaunch.c demos/appupdate/appupdate.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -o $@ $<
+
+USECASES += $(OUT)/diaglog-buggy $(OUT)/diaglog-fixed $(OUT)/diagread
+
+$(OUT)/diaglog-buggy: demos/diaglog/diaglog.c demos/diaglog/diaglog.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
+
+$(OUT)/diaglog-fixed: demos/diaglog/diaglog.c demos/diaglog/diaglog.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -DDLOG_FIXED -o $@ $<
+
+$(OUT)/diagread: demos/diaglog/diagread.c demos/diaglog/diaglog.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
