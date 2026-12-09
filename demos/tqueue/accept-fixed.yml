@@ -1,0 +1,22 @@
+# Industrial gateway offline telemetry queue, fixed: records carry their own checksum and the metadata is rebuilt from them at recovery.
+name: telemetry-queue-fixed
+disk_size: 64M
+mount: /queue
+files:
+  tqueue:  ../../build/qnx-x86_64/tqueue-fixed
+  tqcheck: ../../build/qnx-x86_64/tqcheck
+setup:    tqueue init
+workload: tqueue accept temp=21.5 pressure=101.3
+recover:  tqueue recover
+acks:
+  accepted-4: 'ACCEPTED id=4'
+  accepted-5: 'ACCEPTED id=5'
+rules:
+  - name: the queue has no missing or duplicate readings
+    check: tqcheck consistent 3
+  - name: reading 4, accepted while offline, is queued for upload
+    after_ack: accepted-4
+    check: tqcheck has 4
+  - name: reading 5, accepted while offline, is queued for upload
+    after_ack: accepted-5
+    check: tqcheck has 5
