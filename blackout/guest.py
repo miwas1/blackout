@@ -204,6 +204,19 @@ class Guest:
         self.push({name: local}, GUEST_DIR)
         return self.run("sh %s/%s" % (GUEST_DIR, name), timeout)
 
+    def start_script(self, name, text):
+        """Copy a shell script to the guest and start it in the background.
+
+        Its output goes to <name>.out beside it on the guest.
+        """
+        local = os.path.join(self.run_dir, name)
+        with open(local, "w") as f:
+            f.write(text)
+        self.push({name: local}, GUEST_DIR)
+        rc, out = self.run("cd %s && (sh %s > %s.out 2>&1 < /dev/null &)" % (GUEST_DIR, name, name))
+        if rc:
+            raise GuestError("could not start %s on the guest: %s" % (name, out.decode(errors="replace")))
+
     def push(self, files, dest):
         """Copy {name on the guest: path on the host} into the guest directory dest."""
         stage = os.path.join(self.run_dir, "push")
