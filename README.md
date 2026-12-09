@@ -5,8 +5,9 @@
 Blackout is a host tool for developers who store data on QNX. It records one real run of
 your program on QNX 8.0, rebuilds the disk exactly as a power cut would leave it after every
 file-changing call, boots real QNX on each of those disks, runs your program's own recovery,
-and checks rules you wrote. You get a report of which power cuts break which rule, and one
-command that drops you into QNX on the exact broken disk.
+and checks rules you wrote. Then it can cut the power for real at any of those points and show
+that QNX comes back the way it said. You get a report of which power cuts break which rule,
+and one command that drops you into QNX on the exact broken disk.
 
 ![The Blackout report for the buggy prepaid meter demo](docs/img/report.png)
 
@@ -19,9 +20,10 @@ QNX Global Hackathon entry, category **Developer Tooling & Host Tools**.
 
 ## The problem
 
-A prepaid electricity meter accepts a recharge token once. Suppose the meter records the
-token as used, loses power, and comes back without the credit. The customer has paid, has no
-electricity, and cannot enter the token again.
+A prepaid electricity meter holds 10,000 of credit. The customer buys a 50,000 token and
+enters it. The meter answers "RECHARGE OK, balance 60,000". A moment later the power fails.
+When it returns, the meter shows 10,000, and the token is marked as used. The customer has
+paid, has nothing to show for it, and cannot enter the token again.
 
 Bugs like this hide in the order of a few writes and an `fsync`. They show up in the field
 only when power fails in exactly the wrong gap, so they are rare, expensive and almost
@@ -60,8 +62,12 @@ A finding is a statement about the program under test and how it uses the filesy
 
 ## What a run looks like
 
+`run` records and judges. `confirm` then cuts the power for real for each finding. Both print
+the same summary; this is the buggy meter after both:
+
 ```
 $ ./bin/blackout run demos/meterd/recharge-buggy.yml
+$ ./bin/blackout confirm runs/prepaid-meter-recharge
 
 Blackout  prepaid-meter-recharge
   target      QNX 8.0 x86_64 in QEMU, Power-Safe filesystem (fs-qnx6)
@@ -73,65 +79,103 @@ Blackout  prepaid-meter-recharge
   rule [2]    an acknowledged recharge survives   (after ack 'recharge-ok')
 
     k  call                                           state         [1]   [2]
-    0  (before the workload)                          eae69c4f43be  ok    -
-    1  write tokens.used bytes=21                     def76528c1eb  FAIL  -
-    2  fsync tokens.used  <- own sync                 def76528c1eb  FAIL  FAIL
-    3  open balance O_TRUNC                           0ca80f1f47f2  FAIL  FAIL
-    4  write balance bytes=6                          9e72929e7a40  ok    ok
+    0  (before the workload)                          6cb39835f08e  ok    -
+    1  write tokens.used bytes=21                     70334b264c32  FAIL  -
+    2  fsync tokens.used  <- own sync                 70334b264c32  FAIL  FAIL
+    3  open balance O_TRUNC                           7d1b6607e7b3  FAIL  FAIL
+    4  write balance bytes=6                          4be51f77bd72  ok    ok
        >> ack 'recharge-ok' went out here
-    5  fsync balance  <- own sync                     9e72929e7a40  ok    ok
+    5  fsync balance  <- own sync                     4be51f77bd72  ok    ok
 
   RESULT: 5 findings: a power cut can leave this program in a state that breaks its rules.
 
   1. OWN-SYNC GAP  -  rule "token used implies balance credited"
      The program's own sync at call 2 makes this state durable.
      A power cut after call 2 through after call 4 comes back to it.
-     recovery says: balance 0 is readable, nothing to do
-     check says:    FAIL: 1 used token(s) worth 50000, but the balance is 0
+     recovery says: balance 10000 is readable, nothing to do
+     check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000
+     live cut:      Confirmed by a real power cut. The virtual machine was killed right after call 2. A fresh QNX guest came back to this state.
      replay:        blackout replay runs/prepaid-meter-recharge 2
   ...
 ```
 
-The exit status is 1 when there are findings, 0 when there are none, 2 when the run itself
-failed. Each run writes `report.html` (the page above, self-contained), `results.json` and
+Each run writes `report.html` (the page above, self-contained), `results.json` and
 `junit.xml`. State ids differ from run to run because the filesystem stores timestamps.
+
+Exit status: 0 no findings, 1 findings, 2 the run itself failed, 3 nothing found but some
+disk states could not be analysed.
+
+## Cut the power for real
+
+The table above is a reconstruction. `blackout cut` checks any point of it against the real
+thing: it runs the workload again with nothing forced, stops the program right after the call
+you name, kills QEMU, and boots a fresh QNX guest on the disk that was left.
+
+```
+$ ./bin/blackout cut runs/prepaid-meter-recharge --after 4
+
+Blackout  live power cut on prepaid-meter-recharge
+  power cut   after call 4
+  program had printed:  RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000
+  then        QEMU was killed, and a fresh QNX 8.0 guest booted on the disk it left
+  recovery says:        balance 10000 is readable, nothing to do
+  FAIL  token used implies balance credited
+        FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000
+  FAIL  an acknowledged recharge survives
+        FAIL: balance is 10000, expected at least 60000
+
+  The reconstruction predicted this: the same output from recovery and every check as the rebuilt state after call 2.
+```
+
+With `--wait` the stopped guest is first left alone for longer than the filesystem's snapshot
+period, so the periodic snapshot lands on that point. That is how a timer-gap finding, the kind
+that is intermittent in the field, is shown on demand.
 
 To look at a broken disk yourself, `blackout replay <run> <k>` boots QNX on the disk after
 call k and opens a shell. With `-c` it runs one command instead:
 
 ```
 $ ./bin/blackout replay runs/prepaid-meter-recharge 3 -c 'ls -l; meterd status'
-replay: booting QNX 8.0 on state 0ca80f1f47f2
+replay: booting QNX 8.0 on state 7d1b6607e7b3
 replay: the disk is mounted at /meter, exactly as the power cut left it.
 replay: recovery has NOT been run. The scenario's recovery command is:  meterd recover
 total 0
--rw-r--r--  1 root root  0 2026-12-09 15:40 balance
--rw-r--r--  1 root root 21 2026-12-09 15:40 tokens.used
+-rw-r--r--  1 root root  0 2026-12-09 21:32 balance
+-rw-r--r--  1 root root 35 2026-12-09 21:32 tokens.used
 balance: UNREADABLE
+ledger: opening 10000
 used token: 4417-0092-5530 50000
 ```
 
 ## Results on the demos
 
-All seven lines come from `scripts/run-demos.sh` on 9 December 2026, on QNX SDP 8.0 guests
-under QEMU 10.2.1 with KVM. Run the script to reproduce them.
+Every number below comes from `scripts/run-demos.sh` on 9 December 2026, on QNX SDP 8.0
+guests under QEMU 10.2.1 with KVM. Run the script to reproduce them.
 
-| Scenario | Program | Calls | Disk states (distinct) | Reachable pairs checked | Findings |
+| Scenario | Calls | Disk states (distinct) | Reachable pairs checked | Findings | Real power cuts |
 | --- | --- | --- | --- | --- | --- |
-| `demos/meterd/recharge-buggy.yml` | prepaid meter, buggy | 5 | 6 (4) | 10 | 5: 1 own-sync gap, 2 acknowledged but not durable, 2 timer gap |
-| `demos/meterd/recharge-fixed.yml` | prepaid meter, commit record | 6 | 7 (6) | 18 | 0 |
-| `demos/config/update-buggy.yml` | gateway config, temp-and-rename per file | 8 | 9 (7) | 19 | 3: 1 own-sync gap, 1 acknowledged but not durable, 1 timer gap |
-| `demos/config/update-fixed.yml` | gateway config, snapshot hold | 5 | 3 (2) | 7 | 0 |
-| `demos/sqlite/ledger-sync-off.yml` | SQLite ledger, `synchronous=OFF` | 16 | 17 (16) | 153 | 2: both acknowledged but not durable |
-| `demos/sqlite/ledger-sync-full.yml` | SQLite ledger, `synchronous=FULL` (SQLite's default) | 17 | 18 (16) | 139 | 1: acknowledged but not durable |
-| `demos/sqlite/ledger-sync-extra.yml` | SQLite ledger, `synchronous=EXTRA` | 18 | 19 (16) | 140 | 0 |
+| Prepaid meter, buggy | 5 | 6 (4) | 10 | 5: 1 own-sync gap, 2 acknowledged but not durable, 2 timer gap | 4 run, 4 findings confirmed |
+| Prepaid meter, fixed (commit record) | 7 | 8 (7) | 24 | 0 | |
+| Gateway config, buggy (temp-and-rename per file) | 8 | 9 (7) | 19 | 3: one of each class | 3 run, 3 findings confirmed |
+| Gateway config, fixed (snapshot hold) | 5 | 3 (2) | 7 | 0 | |
+| SQLite ledger, `synchronous=OFF` | 16 | 17 (16) | 153 | 2: both acknowledged but not durable | 1 run, 1 finding confirmed |
+| SQLite ledger, `synchronous=FULL` (SQLite's default) | 17 | 18 (16) | 139 | 1: acknowledged but not durable | 1 run, 1 finding confirmed |
+| SQLite ledger, `synchronous=EXTRA` | 18 | 19 (16) | 140 | 0 | |
 
-What the demos show:
+Nine real power cuts, and each came back the way the reconstruction said. Two findings have
+no real cut: the ack findings that also depend on the timer would need the timer to fire at
+one call and the cut to come at a later one, which Blackout does not attempt.
+
+The scenario files are `demos/meterd/recharge-{buggy,fixed}.yml`,
+`demos/config/update-{buggy,fixed}.yml` and `demos/sqlite/ledger-sync-{off,full,extra}.yml`.
+
+### What the demos show
 
 - **Prepaid meter** ([demos/meterd/](demos/meterd/)). The buggy build fsyncs the used-token
   record, rewrites the balance, answers "RECHARGE OK", then fsyncs the balance. Its own first
-  fsync commits "token spent, no credit". The fixed build makes one commit record durable
-  before it answers, and its recovery replays the log.
+  fsync commits "token spent, no credit". In the worst state the balance file is empty, its
+  recovery resets it to zero, and the customer loses the opening credit as well. The fixed
+  build makes one commit record durable before it answers, and its recovery replays the log.
 - **Gateway configuration** ([demos/config/](demos/config/)). Two files must change together.
   The buggy build is the careful-looking one: each file is replaced with temporary file,
   `fsync`, `rename`. Each file alone is never torn, but a snapshot covers the whole
@@ -139,6 +183,10 @@ What the demos show:
   The fixed build wraps the update in a Power-Safe snapshot hold. Of the four calls it makes
   under the hold, three have no disk state a power cut could come back to, and the fourth
   becomes durable together with the rest once the hold is released.
+
+`blackout compare` puts a buggy and a fixed run on one page:
+
+![Buggy and fixed meter on one page](docs/img/compare.png)
 
 ### A program we did not write: SQLite
 
@@ -155,8 +203,9 @@ accounts inside one transaction, in SQLite's default rollback-journal mode, and 
   journal, but does not make that deletion durable. A power cut right after "TRANSFER OK"
   comes back with the journal still there; SQLite rolls the transaction back, and the
   transfer the customer was told about is gone. Blackout reports it as acknowledged but not
-  durable. SQLite's documentation describes exactly this: without `EXTRA`, "a single
-  transaction that commits right before a power loss might get rolled back".
+  durable, and a real power cut right after the ack confirmed it. SQLite's documentation
+  describes exactly this: without `EXTRA`, "a single transaction that commits right before a
+  power loss might get rolled back".
 - With `EXTRA`, SQLite also fsyncs the directory after deleting the journal, and Blackout
   finds nothing.
 
@@ -176,6 +225,7 @@ returns can see this in a report before it happens in the field.
 5. **Build the target side:** `source ~/qnx800/qnxsdp-env.sh && make`
 6. **Run a demo:** `./bin/blackout run demos/meterd/recharge-buggy.yml`, then open
    `runs/prepaid-meter-recharge/report.html`.
+7. **Cut the power for real:** `./bin/blackout confirm runs/prepaid-meter-recharge`
 
 The SQLite demo is optional because it downloads source: `./demos/sqlite/fetch.sh`, then
 `make sqlite`, then `./bin/blackout run demos/sqlite/ledger-sync-full.yml`.
@@ -196,7 +246,7 @@ mount: /meter                       # where the fs-qnx6 disk under test is mount
 files:                              # copied to the guest and put on PATH
   meterd:   ../../build/qnx-x86_64/meterd-buggy
   meterctl: ../../build/qnx-x86_64/meterctl
-setup:    meterd init               # run once, before recording
+setup:    meterd init --balance 10000   # run once, before recording
 workload: meterd recharge --token 4417-0092-5530 --amount 50000
 recover:  meterd recover            # what your device runs at boot
 acks:
@@ -206,36 +256,49 @@ rules:
     check: meterctl verify
   - name: an acknowledged recharge survives
     after_ack: recharge-ok
-    check: meterctl has-credit 50000
+    check: meterctl has-credit 60000
 ```
 
 A rule is a command run on the recovered guest; exit status 0 means it holds. A plain rule
 must hold on every disk a power cut can leave. A rule with `after_ack` must hold on every
 disk a cut can leave once that ack has gone out.
 
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `blackout run <scenario>` | Record on QNX, rebuild every power-cut disk, recover on each, judge, write the reports. |
+| `blackout confirm <run>` | Cut the power for real for every finding that has a single cut that shows it. |
+| `blackout cut <run> --after K [--wait]` | Cut the power for real right after call K and show what comes back. |
+| `blackout replay <run> <k> [-c CMD]` | Boot QNX on the disk after call k; open a shell or run one command. |
+| `blackout compare <run-a> <run-b>` | One page showing two runs, such as a buggy and a fixed build. |
+| `blackout report <run>` | Judge a saved run again and rewrite its reports. No guest needed. |
+
 ## How it works
 
-1. **Record** ([blackout/pipeline.py](blackout/pipeline.py) `record`). Boot QNX with a small
-   data disk attached through QEMU's `blklogwrites` driver, which logs every write and flush
-   on the host. Format it as fs-qnx6 in the guest and run the workload under
-   [libblackout.so](target/libblackout.c), an `LD_PRELOAD` interposer built with `qcc`. After
-   each file-changing call it forces a snapshot with `fsync` and writes a marker block to a
-   raw partition of the same disk, so the host can find "after call k" in its log.
-2. **Rebuild** ([blackout/wlog.py](blackout/wlog.py)). Replay the log up to each marker to
-   get D(k), and de-duplicate identical filesystems by hash.
-3. **Recover** (`recover_one`). Boot a fresh QNX guest on each distinct disk, run
-   `chkqnx6fs`, mount, run the scenario's recovery command, then every rule. Several guests
-   run at once.
-4. **Judge** ([blackout/model.py](blackout/model.py)). Apply the model above.
-5. **Report** ([blackout/report.py](blackout/report.py)). HTML timeline, `results.json`,
-   JUnit XML, and a non-zero exit on any finding.
+1. **Record.** Boot QNX with a small data disk attached through QEMU's `blklogwrites` driver,
+   which logs every write and flush on the host. Format it as fs-qnx6 in the guest and run
+   the workload under [libblackout.so](target/libblackout.c), an `LD_PRELOAD` interposer built
+   with `qcc`. After each file-changing call it forces a snapshot with `fsync` and writes a
+   marker block to a raw partition of the same disk, so the host can find "after call k" in
+   its log.
+2. **Rebuild.** Replay the log up to each marker to get D(k), and de-duplicate identical
+   filesystems by hash.
+3. **Recover.** Boot a fresh QNX guest on each distinct disk, run `chkqnx6fs`, mount, run the
+   scenario's recovery command, then every rule. Several guests run at once.
+4. **Judge.** Apply the model above.
+5. **Report.** HTML timeline, `results.json`, JUnit XML, and a non-zero exit on any finding.
+6. **Confirm.** Run the workload again with nothing forced, stop it at a chosen call, kill
+   QEMU, and compare what a fresh guest finds with the rebuilt state.
 
+[docs/DESIGN.md](docs/DESIGN.md) describes all of it: the model, the formats and the limits.
 [docs/QNX_USAGE.md](docs/QNX_USAGE.md) maps every QNX-specific mechanism to its file and
 function, including the Power-Safe snapshot hold (`DCMD_FSYS_FILE_FLAGS`,
 `QNX6FS_SNAPSHOT_HOLD`) that the interposer tracks and the second demo uses as its fix.
 
 ## Limits
 
+- A report covers one recorded run. A clean report says nothing about other inputs.
 - One writer at a time. Calls are serialised inside a process, not across processes.
 - A single call is treated as atomic with respect to snapshots.
 - The interposer sees libc calls. Writes through `mmap` and statically linked programs are
@@ -248,6 +311,18 @@ function, including the Power-Safe snapshot hold (`DCMD_FSYS_FILE_FLAGS`,
 - If `chkqnx6fs` or the mount fails on a rebuilt disk, that state is reported as "not
   analysed" and left out of every verdict.
 
+## Documentation
+
+| Document | What it is |
+| --- | --- |
+| [docs/DESIGN.md](docs/DESIGN.md) | The design as built: model, pipeline, real power cuts, formats, limits. |
+| [docs/QNX_USAGE.md](docs/QNX_USAGE.md) | Each QNX-specific mechanism mapped to its file and function. |
+| [docs/HACKATHON.md](docs/HACKATHON.md) | What the hackathon's rules and licence say, and the submission checklist. |
+| [docs/BRIEF.md](docs/BRIEF.md) | The kickoff brief the engine follows, verbatim. |
+| [docs/plan/](docs/plan/) | An implementation plan and task backlog for a different, larger design. Five of its ideas were taken. |
+| [NOTES/decisions.md](NOTES/decisions.md) | Every choice that differs from the brief, with the reason. |
+| [NOTES/phase0.md](NOTES/phase0.md) | Evidence that the environment works. |
+
 ## Repository layout
 
 ```
@@ -259,8 +334,8 @@ demos/config/         gateway configuration: cfgupd (buggy and hold builds), cfg
 demos/sqlite/         ledger on upstream SQLite: fetch script, program, three scenarios
 scripts/              check-env.sh, build-guest.sh, run-demos.sh
 tests/                Linux-only unit tests of the host logic
-docs/                 QNX_USAGE.md, HACKATHON.md, BRIEF.md
-NOTES/                phase notes and the decisions log
+docs/                 design, QNX usage map, hackathon notes, brief, plan
+NOTES/                environment evidence and the decisions log
 spikes/               throwaway code from the first experiments
 ```
 
