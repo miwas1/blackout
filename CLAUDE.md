@@ -1,0 +1,28 @@
+# Blackout
+
+Entry for the QNX Global Hackathon (Developer Tooling & Host Tools). A host tool that
+answers: if power is cut at any moment, does a program storing data on QNX come back correct?
+
+**Read [docs/BRIEF.md](docs/BRIEF.md) first.** It is the kickoff brief, saved verbatim: the
+model, the pipeline, the phases, the gates and the demos. Do not work from memory of it.
+
+Deadlines: submission closes 15 Dec 2026 20:00 Lagos (14:00 ET). Feature freeze noon 14 Dec.
+
+Where things go:
+
+- `docs/BRIEF.md`: the brief. `docs/HACKATHON.md`: what the hackathon's own rules and resources pages say.
+- `NOTES/gates.md`: Phase 1 evidence (commands and raw output).
+- `NOTES/decisions.md`: any choice that differs from the brief, with the reason.
+- `NOTES/anomalies.md`: recovered states that contradict the model or that chkqnx6fs complains about.
+- `spikes/`: throwaway code.
+
+## Rules (repeated from the brief)
+
+* Real QNX or nothing. If a step does not work on the guest, stop and tell me. Do not swap in a Linux filesystem, a simulated disk or a mock and carry on. Linux-only unit tests are fine for pure host logic (log parser, model) and must be labelled as such.
+* Findings are about the program under test, never about QNX. The hackathon licence bars publishing functional or performance evaluations of QNX-provided software and comparisons with other operating systems. Print no timing for QNX components. If chkqnx6fs complains or a recovered state contradicts the model, mark that state "not analysed", write it up in NOTES/anomalies.md and tell me. Do not call it a filesystem defect anywhere.
+* Every number in the README or report comes from a real run that a command in the repo reproduces. No illustrative figures.
+* Never commit QNX binaries, headers, system images or licence files. The repo says how to obtain them.
+* Host side: Python 3 with minimal dependencies. Target side: C built with qcc for QNX 8.0 x86_64.
+* Apache-2.0 licence. The README names the QNX version, target and toolchain. docs/QNX_USAGE.md maps each QNX-specific mechanism to its file and function.
+* Not now: disk-full and write-error models, any server or database, AI features. An optional `blackout explain` comes last if time allows.
+* Commit small and often. Keep NOTES/decisions.md for choices that differ from this brief, with the reason.
