@@ -1,0 +1,167 @@
+# Blackout: the design as built
+
+This is the one description of how Blackout works today. The other documents feed into it:
+
+| Document | What it is |
+| --- | --- |
+| [../README.md](../README.md) | The product page: what it does, results, quick start. |
+| [QNX_USAGE.md](QNX_USAGE.md) | Each QNX-specific mechanism mapped to its file and function. |
+| [HACKATHON.md](HACKATHON.md) | What the hackathon's rules and licence say, and the submission checklist. |
+| [BRIEF.md](BRIEF.md) | The kickoff brief, verbatim. The engine follows it. |
+| [plan/](plan/) | The owner's implementation plan and task backlog: a different, larger design. Five of its ideas were taken; see the last section. |
+| [../NOTES/decisions.md](../NOTES/decisions.md) | Every choice that differs from the brief, with the reason. |
+| [../NOTES/phase0.md](../NOTES/phase0.md) | Evidence that the environment works. |
+
+## The question
+
+If power is cut at any moment, does a program that stores data on QNX come back correct?
+
+## The model
+
+QNX's Power-Safe filesystem (fs-qnx6) is copy-on-write. After a power cut it comes back as
+its last stable snapshot. A snapshot is made when a program calls `fsync` or `fdatasync` on a
+file in the filesystem, and from a periodic timer that can fire between any two calls.
+
+Number the run's file-changing calls 1..N. D(k) is the disk with calls 1..k durable and
+nothing after. D(0) is the disk before the first call.
+
+- **Own sync.** A call is the program's own sync when it is an `fsync` or `fdatasync` that
+  succeeded on a file in the filesystem while no snapshot hold was active. `sync()` is traced
+  but is not an own sync, because POSIX lets it return before the data is written.
+- **s(t)** is the last own sync at or before call t, or 0.
+- **What a cut recovers to.** A cut after call t comes back to D(k) for some k with
+  s(t) ≤ k ≤ t. D(s(t)) needs no luck. A later k needs the periodic snapshot to have fired
+  after call k and before call k+1.
+- **Holds.** While the program holds snapshots off, none can be taken. A call made under a
+  hold has no D(k), unless the hold is released before the next call.
+- **Acks.** An ack is program output that matches a pattern in the scenario. It is placed
+  after the last call that had completed when its bytes left the process.
+- **One call is atomic** with respect to snapshots.
+
+A plain rule must hold on every D(k). A rule with `after_ack` must hold on every D(k) with
+k ≥ s(t), where t is the call the ack came after.
+
+Findings:
+
+| Class | When | Certain? |
+| --- | --- | --- |
+| Own-sync gap | A plain rule fails on D(k) and call k is an own sync. | Yes. Any cut from call k up to the next own sync comes back to it unless the timer fired later. |
+| Acknowledged but not durable | An `after_ack` rule fails on a D(k) it applies to. | Yes when k is s(t) or a later own sync; otherwise it needs the timer. |
+| Timer gap | A plain rule fails on D(k) and call k is not an own sync. | No. The periodic snapshot has to land after call k. |
+
+Consecutive calls that break the same rule in the same way are one finding. If a rule already
+fails on D(0), the scenario's setup is wrong and that is reported as such.
+
+The code is [blackout/model.py](../blackout/model.py). It is pure logic and has unit tests.
+
+## The pipeline
+
+`blackout run <scenario>` does five things. The code is
+[blackout/pipeline.py](../blackout/pipeline.py).
+
+1. **Record.** Boot QNX 8.0 with a small data disk attached through QEMU's `blklogwrites`
+   driver, so every write and flush the guest issues is logged on the host. On the guest:
+   format the disk as fs-qnx6, mount it, run the scenario's setup, make that state durable,
+   then run the workload with `LD_PRELOAD=libblackout.so`. After each file-changing call the
+   interposer forces a snapshot with `fsync` and writes a marker block to a raw partition of
+   the same disk. The program's output and the interposer's trace go to one append-only file,
+   so their order is the order of events.
+2. **Rebuild.** Read the log, find the markers, and replay the log up to each one to get
+   D(k). Identical filesystems are found by hashing the filesystem partition, so each is kept
+   once.
+3. **Recover.** Boot a fresh QNX guest on each distinct state. Run `chkqnx6fs`, mount, run
+   the scenario's recovery command, then every rule. Several guests run at once. If the check
+   or the mount fails, the state is "not analysed" and is left out of every verdict.
+4. **Judge.** Apply the model.
+5. **Report.** Write `report.html` (self-contained), `results.json` and `junit.xml`.
+
+### Real power cuts
+
+Everything above is reconstruction. `blackout cut <run> --after K` and
+`blackout confirm <run>` check it against the real thing. The workload runs again with the
+interposer in cut mode: nothing is forced and no markers are written. The interposer stops the
+program right after call K, the host kills QEMU, and a fresh guest reports what is on the disk
+that was left. For a timer-gap finding the stopped guest is first left alone for 13 seconds,
+longer than the filesystem's documented 10-second snapshot period.
+
+The outcome is compared with the rebuilt states the model allows at that point. It matches
+"exactly" when the recovery command and every check printed the same text, and "by verdict"
+when only pass and fail agree. A finding is confirmed when the cut came back to the state the
+finding names. An ack finding that depends on the timer has no single cut and is not tried.
+
+### Other commands
+
+| Command | What it does |
+| --- | --- |
+| `blackout replay <run> <k>` | Boots QNX on the disk after call k and opens a shell; `-c` runs one command. |
+| `blackout report <run>` | Judges a saved run again and rewrites its reports. No guest needed. |
+| `blackout compare <a> <b>` | One page showing two runs, such as a buggy and a fixed build. |
+
+Exit status: 0 no findings, 1 findings, 2 the run itself failed, 3 no findings but some states
+could not be analysed.
+
+## Pieces and formats
+
+**The guest.** Built once with QNX's `mkqnximage`. Every guest boots on a throwaway overlay of
+its system disk. The disk under test is the second IDE disk; the image's `devb-eide` driver
+passes flushes through to QEMU. The host reaches the guest over SSH on a forwarded port.
+
+**The data disk.** A raw image with a partition table written on the host:
+
+| Partition | Type | Guest device | Use |
+| --- | --- | --- | --- |
+| 1 | 179 | `/dev/hd1t179` | The fs-qnx6 filesystem under test. |
+| 2 | 218 | `/dev/hd1t218` | 1 MiB raw area for marker blocks. |
+
+**A marker block** is 512 bytes: `BLKOUTMK`, then the process id and the interposer's
+per-process sequence number as two little-endian 32-bit integers. Marker (0, 0) is the initial
+state.
+
+**A trace line** starts with byte 0x01 and is tab separated:
+`BO <pid> <seq> <kind> <name> <ret> <errno> <flags> <detail>`. Kind `C` is a file-changing
+call and gets the next call number; `E` is an event (hold, release, cut). Flags: `S` own
+sync, `F` snapshot forced, `M` marker written, `H` made under a hold.
+
+**The write log** is in the dm-log-writes format. In QEMU's logs the `data_len` field is 0;
+the data after an entry is `nr_sectors` times the sector size.
+
+**A scenario file** is a small YAML subset:
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Names the run and its results directory. |
+| `disk_size` | Size of the disk under test, such as `64M`. |
+| `mount` | Where it is mounted on the guest. |
+| `files` | Guest name and host path of each file to install; they go on the guest's PATH. |
+| `setup` | Run once before recording. |
+| `workload` | The run that is recorded. |
+| `recover` | What the device would run at boot. |
+| `acks` | Name and pattern of each acknowledgement in the program's output. |
+| `rules` | Each has a `name`, a `check` command (exit 0 means it holds) and optionally `after_ack`. |
+
+**A results directory** (`runs/<name>/`) holds `results.json`, `report.html`, `junit.xml`, the
+scenario's files, the recording (`record/`), one image per distinct state (`states/`), the
+recovery and replay working directories, and one directory per live cut (`live/`).
+
+## Limits
+
+- One writer at a time. Calls are serialised inside a process, not across processes.
+- The interposer sees libc calls. Writes through `mmap` and statically linked programs are not
+  seen. That is why the SQLite demo does not use WAL mode.
+- A second power cut during recovery is not modelled. Neither are a full disk or write errors.
+- A report covers one recorded run. It says nothing about other inputs.
+- Only the x86_64 QEMU target has been run.
+
+## Where the ideas came from
+
+The engine is the brief's: one recorded run, a snapshot forced after every call, the host's
+write log, and the three classes of finding. The brief's own gates were run first; what they
+showed is in `NOTES/decisions.md`.
+
+From the owner's implementation plan, which describes a different engine, five ideas were
+taken: a real power cut beside each reconstruction, exit status 3 for an inconclusive run, the
+comparison page, a stated scope in every report, and the meter's numbers (10,000 recharged to
+60,000). Its disk service, guest agent, extra fault profiles, database, web service and AI
+diagnosis were not; the reasons are in `NOTES/decisions.md`.
+
+Throwaway code from the first experiments is kept in `spikes/`.
