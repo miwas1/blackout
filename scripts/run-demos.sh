@@ -18,15 +18,16 @@ else
     echo "(skipping the SQLite demo: run demos/sqlite/fetch.sh to include it)"
 fi
 
+mkdir -p runs
 status=0
 for scenario in $scenarios; do
-    ./bin/blackout run "$scenario" >/dev/null 2>runs.err
+    ./bin/blackout run "$scenario" >/dev/null 2>runs/demo.err
     code=$?
-    [ $code -eq 2 ] && { cat runs.err; status=2; }
+    [ $code -eq 2 ] && { cat runs/demo.err; status=2; }
     # For every finding that has one, really cut the power and see whether QNX comes back
     # the way the reconstruction said.
     name=$(sed -n 's/^name:[[:space:]]*//p' "$scenario")
-    [ $code -eq 1 ] && ./bin/blackout confirm "runs/$name" >/dev/null 2>>runs.err
+    [ $code -eq 1 ] && ./bin/blackout confirm "runs/$name" >/dev/null 2>>runs/demo.err
     python3 - "$scenario" "$code" <<'PY'
 import json, re, sys
 scenario, code = sys.argv[1], sys.argv[2]
@@ -54,5 +55,5 @@ done
 # Before-and-after pages for the two demos that have a buggy and a fixed build.
 ./bin/blackout compare runs/prepaid-meter-recharge runs/prepaid-meter-recharge-fixed
 ./bin/blackout compare runs/gateway-config-update runs/gateway-config-update-fixed
-rm -f runs.err
+rm -f runs/demo.err
 exit $status
