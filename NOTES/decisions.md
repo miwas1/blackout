@@ -36,3 +36,11 @@ on the host before the first boot; rebuild starts from that initial image, not f
 
 Consequence: two states with the same files can differ in the marker block, so states are
 de-duplicated by hashing the filesystem partition only.
+
+## 2026-12-09: only fsync and fdatasync count as the program's own sync
+
+Brief: s(t) is "the last sync the program itself issued", and the traced calls include sync.
+
+POSIX lets sync() return before the data is written. So Blackout traces a program's sync()
+call but does not treat it as a point after which earlier calls are durable. The interposer
+forces its own snapshots with fsync on a descriptor in the filesystem.
