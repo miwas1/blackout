@@ -7,6 +7,8 @@ function that uses it, so a reviewer can verify the connection.
 Tested with: QNX SDP 8.0 (QNX OS 8.0.0), target x86_64 in QEMU, toolchain `qcc` 12.2.0 with
 `-Vgcc_ntox86_64`.
 
+How the pieces fit together is in [DESIGN.md](DESIGN.md).
+
 ## The Power-Safe filesystem (fs-qnx6)
 
 | Mechanism | Where | What it does there |
