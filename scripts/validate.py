@@ -6,7 +6,16 @@ class, how many real power cuts, and how many findings those cuts confirmed. Thi
 reads the saved runs in runs/ and prints one PASS or FAIL line per scenario. It boots
 nothing; scripts/validate.sh produces the runs.
 
-Usage: validate.py [scenario-name ...]      (default: every scenario in expected.json)
+Usage: validate.py [--update FILE] [--codes FILE] [scenario-name ...]
+       (default: every scenario in expected.json)
+
+With --codes FILE (lines of "<scenario-name> <status>", written by scripts/validate.sh) the
+exit status that `blackout run` really returned is compared too.
+
+With --update FILE the results table between the "results:start" and "results:end" markers
+in that Markdown file is rewritten from the saved runs, so the document never carries a
+number that was typed by hand.
+
 Exit status: 0 everything matched, 1 something differed or a run is missing.
 """
 import json
@@ -39,9 +48,54 @@ def actual(name):
     }
 
 
+CLASS_ORDER = ["own-sync gap", "acknowledged but not durable", "timer gap", "retry failed",
+               "broken before the workload"]
+
+
+def markdown_table(names, expected):
+    lines = ["| Scenario | Calls | Disk states (distinct) | Reachable pairs | Findings | Real power cuts | As predicted |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    for name in names:
+        got, want = actual(name), expected[name]
+        if got is None:
+            lines.append("| `%s` | not run | | | | | no |" % name)
+            continue
+        found = ", ".join("%d %s" % (got["findings"][c], c) for c in CLASS_ORDER if c in got["findings"])
+        cuts = "%d run, %d finding(s) confirmed" % (got["real_cuts"], got["confirmed"]) \
+            if got["real_cuts"] else ""
+        same = all(want[key] == got[key] for key in ("exit", "findings", "real_cuts", "confirmed")) \
+            and not got["not_analysed"]
+        lines.append("| `%s` | %d | %d (%d) | %d | %s | %s | %s |" % (
+            name, got["calls"], got["states"], got["distinct"], got["pairs"],
+            found or "none", cuts, "yes" if same else "**no**"))
+    return "\n".join(lines)
+
+
+def update_doc(path, table):
+    start, end = "<!-- results:start -->", "<!-- results:end -->"
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    if start not in text or end not in text:
+        raise SystemExit("%s has no results markers" % path)
+    head, rest = text.split(start, 1)
+    _old, tail = rest.split(end, 1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(head + start + "\n" + table + "\n" + end + tail)
+
+
 def main(argv):
     with open(os.path.join(ROOT, "demos", "expected.json")) as f:
         expected = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+    doc_path, codes = None, {}
+    while argv[:1] in (["--update"], ["--codes"]):
+        if len(argv) < 2:
+            raise SystemExit("%s needs a file name" % argv[0])
+        if argv[0] == "--update":
+            doc_path = argv[1]
+        else:
+            with open(argv[1]) as f:
+                codes = {name: int(code) for name, code in (line.split() for line in f if line.strip())}
+        argv = argv[2:]
     names = argv or list(expected)
     failed = 0
     for name in names:
@@ -59,6 +113,8 @@ def main(argv):
                  for key in ("exit", "findings", "real_cuts", "confirmed") if want[key] != got[key]]
         if got["not_analysed"]:
             diffs.append("%d state(s) not analysed" % got["not_analysed"])
+        if name in codes and codes[name] != want["exit"]:
+            diffs.append("exit status of `blackout run`: expected %d, got %d" % (want["exit"], codes[name]))
         summary = "%d calls, %d states (%d distinct), %d pairs, %d finding(s), %d of them confirmed by %d real cut(s)" % (
             got["calls"], got["states"], got["distinct"], got["pairs"],
             sum(got["findings"].values()), got["confirmed"], got["real_cuts"])
@@ -71,6 +127,9 @@ def main(argv):
             print("PASS  %-32s %s" % (name, summary))
     print()
     print("%d of %d scenarios match their expectation." % (len(names) - failed, len(names)))
+    if doc_path:
+        update_doc(doc_path, markdown_table([n for n in names if n in expected], expected))
+        print("results table in %s rewritten" % doc_path)
     return 1 if failed else 0
 
 
