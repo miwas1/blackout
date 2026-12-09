@@ -7,6 +7,10 @@
   recover  boot a fresh QNX guest on each distinct state, check the filesystem, run the
            program's own recovery, then every rule
   judge    apply the power-cut model to decide which cuts break which rule
+
+Beside that reconstruction there is the real thing: live_cut runs the workload again, stops
+it at one call, kills QEMU, and recovers on the disk that was left. docs/DESIGN.md has the
+whole picture.
 """
 import json
 import os
