@@ -12,3 +12,14 @@ The data that follows is `nr_sectors * sectorsize` bytes, and flush entries have
 
 So the parser sizes each payload from `nr_sectors` and treats `data_len` as informational.
 Evidence: the qemu-io run in NOTES/phase0.md.
+
+## 2026-12-09: we start QEMU ourselves instead of using `mkqnximage --run`
+
+Brief: get a guest booting with mkqnximage.
+
+We use mkqnximage to build the image, then launch QEMU with our own command line.
+Its runner sets up bridged networking, which needs root on the host, and it gives no way to
+attach the logged data disk or a QMP socket. Our command copies its machine, disk, kernel and
+random-device arguments and replaces the bridge with QEMU user-mode networking and a
+forwarded SSH port. The system disk is always a throwaway qcow2 overlay, so the built image
+is never modified.
