@@ -1,4 +1,4 @@
-"""Command line: blackout run, blackout replay, blackout report.
+"""Command line: blackout run, replay, report, cut, confirm.
 
 Exit status: 0 no findings, 1 findings, 2 the run itself failed (bad scenario, missing
 prerequisite, guest trouble), 3 no findings but some disk states could not be analysed.
@@ -9,7 +9,8 @@ import re
 import sys
 
 from . import __version__, pipeline, scenario
-from .explain import call_label, cell_statuses, finding_sentences, headline
+from .explain import (call_label, cell_statuses, cut_range, finding_sentences, headline,
+                      live_sentence)
 from .guest import GuestError, GuestImage
 
 MARK = {"ok": "ok", "certain": "FAIL", "timer": "FAIL", "na": "-", "unknown": "?"}
@@ -86,10 +87,48 @@ def print_summary(doc, out=sys.stdout):
             w("     recovery says: " + line)
         for line in (f.get("detail") or "").splitlines()[:3]:
             w("     check says:    " + line)
+        if live_sentence(f):
+            w("     live cut:      " + live_sentence(f))
         w("     replay:        blackout replay %s %d" % (out_dir, f["calls"][0]))
     w()
     w("  report      %s" % os.path.join(out_dir, "report.html"))
     w("  also        results.json and junit.xml in the same directory")
+
+
+def print_cut(doc, result, out=sys.stdout):
+    """What one real power cut showed."""
+    def w(text=""):
+        print(text, file=out)
+
+    n = len(doc["calls"])
+    t = result["after_call"]
+    w()
+    w("Blackout  live power cut on %s" % doc["scenario"]["name"])
+    w("  power cut   %s%s" % (cut_range(t, t, n), ", after waiting past the snapshot period"
+                               if result["waited_for_timer"] else ""))
+    for line in (result["program_output"].strip() or "(nothing)").splitlines():
+        w("  program had printed:  " + line)
+    w("  then        QEMU was killed, and a fresh QNX 8.0 guest booted on the disk it left")
+    if not result["analysed"]:
+        w("  NOT ANALYSED: the disk could not be checked or mounted")
+        return
+    for line in (result["recover"]["output"] or "").splitlines()[:2]:
+        w("  recovery says:        " + line)
+    for rule in doc["scenario"]["rules"]:
+        outcome = result["rules"][rule["name"]]
+        w("  %-4s  %s" % ("ok" if outcome["ok"] else "FAIL", rule["name"]))
+        for line in outcome["output"].splitlines()[:1]:
+            w("        " + line)
+    w()
+    if result.get("matching_calls"):
+        ks = result["matching_calls"]
+        names = " and ".join("before the workload" if k == 0 else "after call %d" % k for k in ks)
+        same = "the same output from recovery and every check" if result.get("match") == "exact" \
+            else "the same verdicts"
+        w("  The reconstruction predicted this: %s as the rebuilt state %s." % (same, names))
+    else:
+        w("  This outcome matches none of the rebuilt states the model allows at this point.")
+    w()
 
 
 def main(argv=None):
@@ -114,15 +153,33 @@ def main(argv=None):
     p_report = sub.add_parser("report", help="judge a saved run again and rewrite its reports")
     p_report.add_argument("results", help="results directory of an earlier run")
 
+    p_cut = sub.add_parser("cut", help="really cut the power at one call and see what comes back")
+    p_cut.add_argument("results", help="results directory of an earlier run")
+    p_cut.add_argument("--after", type=int, required=True, metavar="K",
+                       help="cut right after call K (0: before the first call)")
+    p_cut.add_argument("--wait", action="store_true",
+                       help="first leave the guest alone past the snapshot period, so the "
+                            "periodic snapshot lands on that point")
+
+    p_confirm = sub.add_parser("confirm", help="run a real power cut for every finding that has one")
+    p_confirm.add_argument("results", help="results directory of an earlier run")
+    p_confirm.add_argument("-j", "--jobs", type=int, default=2, help="cuts to run at once (default 2)")
+
     args = parser.parse_args(argv)
     try:
+        say = lambda s: print("  " + s, file=sys.stderr)  # noqa: E731
         if args.command == "report":
             doc = pipeline.rereport(args.results)
+        elif args.command == "cut":
+            doc, result = pipeline.cut(args.results, GuestImage.locate(), args.after, args.wait, say)
+            print_cut(doc, result)
+            return 0
+        elif args.command == "confirm":
+            doc = pipeline.confirm(args.results, GuestImage.locate(), args.jobs, say)
         elif args.command == "run":
             scn = scenario.load(args.scenario)
             out_dir = args.out or os.path.join("runs", _slug(scn.name))
-            doc = pipeline.run(scn, out_dir, GuestImage.locate(), max(1, args.jobs),
-                               say=lambda s: print("  " + s, file=sys.stderr))
+            doc = pipeline.run(scn, out_dir, GuestImage.locate(), max(1, args.jobs), say)
         else:
             return pipeline.replay(args.results, args.state, GuestImage.locate(),
                                    command=args.command, say=lambda s: print(s, file=sys.stderr))
