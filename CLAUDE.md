@@ -21,12 +21,18 @@ Commands (QNX SDP at `~/qnx800`, guest image in `guest/`, both outside git):
 - `source ~/qnx800/qnxsdp-env.sh && make` builds the target side with qcc into `build/qnx-x86_64/`.
 - `./bin/blackout run <scenario.yml>` runs a scenario on real QNX guests; results go to `runs/<name>/`.
 - `./bin/blackout report runs/<name>` re-judges a saved run and rewrites its reports, no guest needed.
-- `./scripts/run-demos.sh` runs all four demo scenarios; the README's numbers come from it.
+- `./bin/blackout cut runs/<name> --after K [--wait]` really cuts the power after call K; `confirm runs/<name>` does it for every finding that has a cut.
+- `./bin/blackout compare runs/<a> runs/<b>` writes one page showing two runs.
+- `make sqlite` builds the optional SQLite demo (run `demos/sqlite/fetch.sh` first).
+- `./scripts/run-demos.sh` runs all seven demo scenarios with their real power cuts; the README's numbers come from it.
 - `make test` runs the Linux-only unit tests of the host logic.
 
 Layout: `blackout/` host engine (Python, stdlib only), `target/` interposer and helper (C),
-`demos/` the two demo programs and their scenarios, `docs/QNX_USAGE.md` the QNX mechanism map.
+`demos/` the three demos (meter, gateway config, SQLite ledger) and their scenarios, `docs/QNX_USAGE.md` the QNX mechanism map.
 `NOTES/gates.md` is deliberately untracked (see `.gitignore`).
+`Blackout-Implementation-Plan.md` and `Blackout-Agent-Backlog.csv` are the owner's planning
+documents for a different design; the code follows the brief (see `NOTES/decisions.md`).
+Commit one functional piece at a time, naming files explicitly.
 
 ## Rules (repeated from the brief)
 
