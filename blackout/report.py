@@ -163,6 +163,12 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .says dt{color:var(--ink2)}.says dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace}
 .live{display:flex;gap:8px;align-items:flex-start;border-left:3px solid var(--good);padding:4px 10px;margin:8px 0;font-size:14px}
 .live .ic{color:var(--good-text);margin-top:3px}
+.flist{list-style:none;margin:0;padding:0}
+.flist li{display:grid;grid-template-columns:250px 1fr;gap:12px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.flist li:last-child{border-bottom:0}
+.flist .badge{justify-self:start}
+.seen{color:var(--good-text);font-weight:600}
+@media (max-width:700px){.flist li{grid-template-columns:1fr}}
 .cmd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .cmd code{background:var(--code);padding:4px 8px;border-radius:6px}
 button.small{font:inherit;font-size:12px;border:1px solid var(--axis);background:var(--surface);color:var(--ink);border-radius:6px;padding:2px 9px;cursor:pointer}
@@ -283,45 +289,13 @@ select(D.first, false);
 """
 
 
-def render_html(doc, out_dir):
-    scn, calls = doc["scenario"], doc["calls"]
-    n = len(calls)
-    positions = _positions(doc, out_dir)
-    cells = cell_statuses(doc)
-    findings = doc["findings"]
-    bad = bool(findings or doc["not_analysed"])
+def _timeline_grid(doc, positions, cells, interactive):
+    """The timeline: one column per call, one row per rule. Returns HTML lines."""
+    scn = doc["scenario"]
+    n = len(doc["calls"])
     compact = n + 1 > 14
-    syncs = sum(1 for c in calls if c["own_sync"])
-    states_total = sum(1 for p in positions if p["state"])
-
     h = []
     w = h.append
-    w('<!doctype html><html lang="en"><head><meta charset="utf-8">')
-    w('<meta name="viewport" content="width=device-width,initial-scale=1">')
-    w("<title>Blackout: %s</title><style>%s</style></head><body>%s<main>" % (_e(scn["name"]), CSS, ICONS))
-
-    w('<p class="eyebrow">Blackout report</p><h1>%s</h1>' % _e(scn["name"]))
-    w('<div class="verdict %s">%s<span>%s</span></div>'
-      % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
-    w('<div class="facts">')
-    for value, text in ((n, "file-changing calls recorded, %d of them the program's own sync" % syncs),
-                        (states_total, "disk states rebuilt, %d distinct" % len(doc["states"])),
-                        (doc["pairs_checked"], "reachable (state, power cut) pairs checked"),
-                        (len(findings), "finding%s" % ("" if len(findings) == 1 else "s"))):
-        w('<div class="tile"><b>%s</b><span>%s</span></div>' % (value, _e(text)))
-    w("</div>")
-    w('<div class="card"><dl class="meta">')
-    w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6) on a %d MiB disk "
-      "mounted at <code>%s</code>.</dd>" % (scn["disk_mib"], _e(scn["mount"])))
-    w("<dt>Workload</dt><dd><code>%s</code></dd>" % _e(scn["workload"]))
-    if scn["recover"]:
-        w("<dt>Recovery</dt><dd><code>%s</code></dd>" % _e(scn["recover"]))
-    w("</dl></div>")
-
-    # ---- timeline
-    w('<section class="card" id="timeline"><h2>Timeline</h2>')
-    w('<p class="hint">Each column is the disk as a power cut would leave it after that call. '
-      'Select a column to see the calls around it and what the rules found there.</p>')
     w('<div class="scroller"><div class="grid %s" style="--cols:%d;--colw:%s">'
       % ("compact" if compact else "", n + 1, "30px" if compact else "74px"))
     w('<div class="rowlabel" style="grid-row:1"><small>power cut after call</small></div>')
@@ -346,17 +320,24 @@ def render_html(doc, out_dir):
         note = " <small>after ack '%s'</small>" % _e(rule["after_ack"]) if rule["after_ack"] else ""
         w('<div class="rowlabel" style="grid-row:%d">%s%s</div>' % (row, _e(rule["name"]), note))
         for k, status in enumerate(cells[rule["name"]]):
-            w('<div class="cell %s" style="grid-row:%d;grid-column:%d">%s</div>'
-              % (status, row, k + 2, _icon(ICON[status]) if ICON[status] else ""))
-    win_row = len(scn["rules"]) + 3
-    w('<div class="rowlabel winlabel" id="winlabel" style="grid-row:%d"></div>' % win_row)
-    w('<div class="winbar" id="winbar" style="grid-row:%d;grid-column:2"></div>' % win_row)
-    for p in positions:
-        w('<button class="hit" data-k="%d" style="grid-row:1 / span %d;grid-column:%d" '
-          'aria-pressed="false" aria-label="%s"></button>'
-          % (p["k"], win_row - 1, p["k"] + 2, _e("after call %d: %s" % (p["k"], p["label"]) if p["k"] else "before the workload")))
+            w('<div class="cell %s" style="grid-row:%d;grid-column:%d" title="%s">%s</div>'
+              % (status, row, k + 2, _e(STATUS_WORDS[status]), _icon(ICON[status]) if ICON[status] else ""))
+    if interactive:
+        win_row = len(scn["rules"]) + 3
+        w('<div class="rowlabel winlabel" id="winlabel" style="grid-row:%d"></div>' % win_row)
+        w('<div class="winbar" id="winbar" style="grid-row:%d;grid-column:2"></div>' % win_row)
+        for p in positions:
+            w('<button class="hit" data-k="%d" style="grid-row:1 / span %d;grid-column:%d" '
+              'aria-pressed="false" aria-label="%s"></button>'
+              % (p["k"], win_row - 1, p["k"] + 2,
+                 _e("after call %d: %s" % (p["k"], p["label"]) if p["k"] else "before the workload")))
     w("</div></div>")
-    w('<ul class="legend">')
+    return h
+
+
+def _legend(doc, cells):
+    h = ['<ul class="legend">']
+    w = h.append
     for status in ("ok", "certain", "timer", "na", "hold", "unknown"):
         if status in ("hold", "unknown", "na") and not any(status in row for row in cells.values()):
             continue
@@ -367,7 +348,158 @@ def render_html(doc, out_dir):
     if doc["acks"]:
         w('<li><span class="chip ack" style="margin:0">%s<span>ack</span></span>the program told the '
           "outside world it was done</li>" % _icon("flag"))
-    w("</ul></section>")
+    w("</ul>")
+    return h
+
+
+def _finding_card(f, i, n, out_dir, interactive):
+    k = f["calls"][0]
+    h = ['<section class="card finding">']
+    w = h.append
+    w('<span class="badge %s">%s%s</span>'
+      % ("" if f["certain"] else "timer", _icon("x" if f["certain"] else "clock"), _e(f["class"])))
+    w("<h3>%d. Rule &ldquo;%s&rdquo; is broken</h3>" % (i, _e(f["rule"])))
+    w('<p class="blurb">%s</p>' % _e(CLASS_BLURB[f["class"]]))
+    w("<p>%s</p>" % " ".join(_e(s) for s in finding_sentences(f, n)))
+    w('<dl class="says">')
+    if f.get("recovery"):
+        w("<dt>recovery says</dt><dd>%s</dd>" % _e(f["recovery"].splitlines()[0]))
+    if f.get("detail"):
+        w("<dt>check says</dt><dd>%s</dd>" % _e(f["detail"].splitlines()[0]))
+    w("</dl>")
+    if live_sentence(f):
+        confirmed = f["live"]["status"] == "confirmed"
+        w('<p class="live">%s<span><b>%s</b> %s</span></p>'
+          % (_icon("ok" if confirmed else "q"),
+             "Observed, not only reconstructed." if confirmed else "Live cut.",
+             _e(live_sentence(f))))
+    replay = "blackout replay %s %d" % (out_dir, k)
+    buttons = '<button class="small" data-copy="%s">Copy</button>' % _e(replay)
+    if interactive:
+        buttons += '<button class="small goto" data-k="%d">Show on timeline</button>' % k
+    w('<div class="cmd"><code>%s</code>%s</div>' % (_e(replay), buttons))
+    w("</section>")
+    return h
+
+
+def _facts(doc, positions):
+    n = len(doc["calls"])
+    syncs = sum(1 for c in doc["calls"] if c["own_sync"])
+    states_total = sum(1 for p in positions if p["state"])
+    findings = doc["findings"]
+    h = ['<div class="facts">']
+    for value, text in ((n, "file-changing calls recorded, %d of them the program's own sync" % syncs),
+                        (states_total, "disk states rebuilt, %d distinct" % len(doc["states"])),
+                        (doc["pairs_checked"], "reachable (state, power cut) pairs checked"),
+                        (len(findings), "finding%s" % ("" if len(findings) == 1 else "s"))):
+        h.append('<div class="tile"><b>%s</b><span>%s</span></div>' % (value, _e(text)))
+    h.append("</div>")
+    return h
+
+
+COPY_JS = """
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-copy]');
+  if (c) { navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1200); }
+});
+"""
+
+
+def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
+    """One page with two runs of the same kind of workload, for a before-and-after view."""
+    h = []
+    w = h.append
+    name_a, name_b = doc_a["scenario"]["name"], doc_b["scenario"]["name"]
+    w('<!doctype html><html lang="en"><head><meta charset="utf-8">')
+    w('<meta name="viewport" content="width=device-width,initial-scale=1">')
+    w("<title>Blackout: %s and %s</title><style>%s</style></head><body>%s<main>"
+      % (_e(name_a), _e(name_b), CSS, ICONS))
+    w('<p class="eyebrow">Blackout comparison</p><h1>%s <span style="font-weight:400">and</span> %s</h1>'
+      % (_e(name_a), _e(name_b)))
+
+    rules_a = [(r["name"], r["check"]) for r in doc_a["scenario"]["rules"]]
+    rules_b = [(r["name"], r["check"]) for r in doc_b["scenario"]["rules"]]
+    w('<div class="card"><dl class="meta">')
+    w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6).</dd>")
+    if rules_a == rules_b:
+        w("<dt>Rules</dt><dd>Both runs were judged by the same rules: %s.</dd>"
+          % "; ".join("%s (<code>%s</code>)" % (_e(name), _e(check)) for name, check in rules_a))
+    else:
+        w("<dt>Rules</dt><dd>The two runs were judged by different rules, so read each on its own.</dd>")
+    w("<dt>Reading it</dt><dd>Call numbers are each program's own. A fix usually changes what a "
+      "program writes and in which order, so the two timelines are not aligned call by call.</dd>")
+    w("</dl></div>")
+
+    for doc, out_dir, link in ((doc_a, dir_a, link_a), (doc_b, dir_b, link_b)):
+        scn = doc["scenario"]
+        n = len(doc["calls"])
+        positions = _positions(doc, out_dir)
+        cells = cell_statuses(doc)
+        bad = bool(doc["findings"] or doc["not_analysed"])
+        w('<h2 style="margin:26px 0 10px">%s</h2>' % _e(scn["name"]))
+        w('<div class="verdict %s">%s<span>%s</span></div>'
+          % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
+        h.extend(_facts(doc, positions))
+        w('<section class="card"><p class="hint">Workload: <code>%s</code>%s</p>'
+          % (_e(scn["workload"]),
+             ' &middot; <a href="%s">open the full report</a>' % _e(link) if link else ""))
+        h.extend(_timeline_grid(doc, positions, cells, interactive=False))
+        h.extend(_legend(doc, cells))
+        w("</section>")
+        if doc["findings"]:
+            # A compact list keeps the two timelines close together; the full report has the detail.
+            w('<section class="card"><ul class="flist">')
+            for f in doc["findings"]:
+                live = f.get("live") or {}
+                w('<li><span class="badge %s">%s%s</span><span>Rule &ldquo;%s&rdquo; is broken. %s%s</span></li>'
+                  % ("" if f["certain"] else "timer", _icon("x" if f["certain"] else "clock"),
+                     _e(f["class"]), _e(f["rule"]), _e(" ".join(finding_sentences(f, n))),
+                     ' <b class="seen">Confirmed by a real power cut.</b>'
+                     if live.get("status") == "confirmed" else ""))
+            w("</ul></section>")
+
+    w("<footer><p><b>Scope.</b> Each half covers one recorded run: every disk a power cut can "
+      "leave during that run, under Blackout's model of the Power-Safe filesystem. A finding "
+      "says something about the program under test and how it uses the filesystem, nothing "
+      "else.</p><p>Generated by Blackout %s.</p></footer>" % _e(__version__))
+    w("</main><script>%s</script></body></html>" % COPY_JS)
+    return "\n".join(h)
+
+
+
+def render_html(doc, out_dir):
+    scn, calls = doc["scenario"], doc["calls"]
+    n = len(calls)
+    positions = _positions(doc, out_dir)
+    cells = cell_statuses(doc)
+    findings = doc["findings"]
+    bad = bool(findings or doc["not_analysed"])
+
+    h = []
+    w = h.append
+    w('<!doctype html><html lang="en"><head><meta charset="utf-8">')
+    w('<meta name="viewport" content="width=device-width,initial-scale=1">')
+    w("<title>Blackout: %s</title><style>%s</style></head><body>%s<main>" % (_e(scn["name"]), CSS, ICONS))
+
+    w('<p class="eyebrow">Blackout report</p><h1>%s</h1>' % _e(scn["name"]))
+    w('<div class="verdict %s">%s<span>%s</span></div>'
+      % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
+    h.extend(_facts(doc, positions))
+    w('<div class="card"><dl class="meta">')
+    w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6) on a %d MiB disk "
+      "mounted at <code>%s</code>.</dd>" % (scn["disk_mib"], _e(scn["mount"])))
+    w("<dt>Workload</dt><dd><code>%s</code></dd>" % _e(scn["workload"]))
+    if scn["recover"]:
+        w("<dt>Recovery</dt><dd><code>%s</code></dd>" % _e(scn["recover"]))
+    w("</dl></div>")
+
+    # ---- timeline
+    w('<section class="card" id="timeline"><h2>Timeline</h2>')
+    w('<p class="hint">Each column is the disk as a power cut would leave it after that call. '
+      'Select a column to see the calls around it and what the rules found there.</p>')
+    h.extend(_timeline_grid(doc, positions, cells, interactive=True))
+    h.extend(_legend(doc, cells))
+    w("</section>")
 
     w('<section class="card" id="detail"><p class="hint">Select a column on the timeline.</p></section>')
 
@@ -375,29 +507,7 @@ def render_html(doc, out_dir):
     if findings:
         w('<h2 style="margin:22px 0 10px">Findings</h2>')
     for i, f in enumerate(findings, 1):
-        k = f["calls"][0]
-        w('<section class="card finding">')
-        w('<span class="badge %s">%s%s</span>'
-          % ("" if f["certain"] else "timer", _icon("x" if f["certain"] else "clock"), _e(f["class"])))
-        w("<h3>%d. Rule &ldquo;%s&rdquo; is broken</h3>" % (i, _e(f["rule"])))
-        w('<p class="blurb">%s</p>' % _e(CLASS_BLURB[f["class"]]))
-        w("<p>%s</p>" % " ".join(_e(s) for s in finding_sentences(f, n)))
-        w('<dl class="says">')
-        if f.get("recovery"):
-            w("<dt>recovery says</dt><dd>%s</dd>" % _e(f["recovery"].splitlines()[0]))
-        if f.get("detail"):
-            w("<dt>check says</dt><dd>%s</dd>" % _e(f["detail"].splitlines()[0]))
-        w("</dl>")
-        if live_sentence(f):
-            confirmed = f["live"]["status"] == "confirmed"
-            w('<p class="live">%s<span><b>%s</b> %s</span></p>'
-              % (_icon("ok" if confirmed else "q"),
-                 "Observed, not only reconstructed." if confirmed else "Live cut.",
-                 _e(live_sentence(f))))
-        replay = "blackout replay %s %d" % (out_dir, k)
-        w('<div class="cmd"><code>%s</code><button class="small" data-copy="%s">Copy</button>'
-          '<button class="small goto" data-k="%d">Show on timeline</button></div>' % (_e(replay), _e(replay), k))
-        w("</section>")
+        h.extend(_finding_card(f, i, n, out_dir, interactive=True))
 
     for note in doc["notes"]:
         w('<p class="hint">Note: %s</p>' % _e(note))
