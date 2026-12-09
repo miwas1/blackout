@@ -98,3 +98,24 @@ scenarios: OFF (fails), FULL (fails on the acknowledged transfer only), EXTRA (p
 database stays consistent in all three.
 
 WAL mode is left out: it shares state through mmap, which the interposer does not see.
+
+## 2026-12-09: ideas taken from the owner's implementation plan, on the brief's engine
+
+`Blackout-Implementation-Plan.md` arrived in the repository during Phase 2. It describes a
+different engine (a host disk service over NBD, a guest agent, receipts relayed by an external
+client) and a larger product. After comparing the two with the owner, work continued on the
+brief's engine, which is built and is the one that produces a state for every call.
+
+Taken from the plan:
+
+- A real power cut to confirm a finding (`blackout cut`, `blackout confirm`): the plan's
+  "observed VM interruption" beside the "reconstructed disk state".
+- Exit status 3 when nothing was found but some states could not be analysed.
+- A comparison page for a buggy and a fixed run (`blackout compare`).
+- A stated scope in every report: one recorded run, under the model.
+- The plan's meter numbers: an opening balance of 10,000 and a recharge to 60,000.
+
+Not taken: the NBD disk service and guest agent; torn-write, reorder, I/O-error and capacity
+profiles (the brief says not now, and they would test the filesystem rather than the program);
+the SQLite index, FastAPI service, React report and AI diagnosis (the brief's rules exclude a
+server, a database and AI features); host-side decoders per application.
