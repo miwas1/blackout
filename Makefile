@@ -1,6 +1,7 @@
 # Blackout: builds the target-side code for QNX 8.0 x86_64 with qcc.
 #
-#   make            target library, helper and demos
+#   make            target library, helper and the two built-in demos
+#   make sqlite     the optional SQLite demo (downloads the upstream amalgamation first)
 #   make test       Linux-only unit tests of the host logic (no QNX needed)
 #   make clean
 #
@@ -43,10 +44,24 @@ $(OUT)/cfgupd-hold: demos/config/cfgupd.c demos/config/config.h | $(OUT)
 $(OUT)/cfgcheck: demos/config/cfgcheck.c demos/config/config.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -o $@ $<
 
+# Optional: upstream SQLite, fetched by demos/sqlite/fetch.sh and compiled here with qcc.
+SQLITE_FLAGS := -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0
+
+sqlite: $(OUT)/ledger
+
+demos/sqlite/vendor/sqlite3.c:
+	./demos/sqlite/fetch.sh
+
+$(OUT)/sqlite3.o: demos/sqlite/vendor/sqlite3.c | $(OUT)
+	$(QCC) -Vgcc_ntox86_64 -O2 $(SQLITE_FLAGS) -c -o $@ $<
+
+$(OUT)/ledger: demos/sqlite/ledger.c $(OUT)/sqlite3.o | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $^ -lm
+
 test:
 	python3 -m unittest discover -s tests -v
 
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all sqlite test clean

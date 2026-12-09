@@ -85,3 +85,16 @@ and stderr, and the interposer's trace, at one file opened for append on the gue
 disk. The order of bytes in that file is the order of events, so the host places each ack
 between two calls by matching the scenario's pattern against the output. An ack counts from
 the moment its bytes leave the process, which for buffered stdio is the flush.
+
+## 2026-12-09: for SQLite, "safe settings" means synchronous=EXTRA, not the default
+
+Brief: the SQLite demo should pass "with safe settings" and fail with synchronous=OFF.
+
+In rollback-journal mode SQLite commits by deleting the journal. With synchronous=FULL, its
+default, it does not sync the directory afterwards, so the commit is not durable when COMMIT
+returns; SQLite's own documentation says so and offers EXTRA for it. Blackout reports FULL as
+"acknowledged but not durable" (one finding) and EXTRA as clean. The demo therefore has three
+scenarios: OFF (fails), FULL (fails on the acknowledged transfer only), EXTRA (passes). The
+database stays consistent in all three.
+
+WAL mode is left out: it shares state through mmap, which the interposer does not see.
