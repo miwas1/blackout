@@ -485,6 +485,25 @@ def run(scn, out_dir, image, jobs=4, say=print):
     return doc
 
 
+def compare(dir_a, dir_b, out_path=None):
+    """Write one page that shows two saved runs together, such as a buggy and a fixed build."""
+    docs = []
+    for d in (dir_a, dir_b):
+        with open(os.path.join(d, "results.json")) as f:
+            docs.append(judge_doc(json.load(f)))
+    if out_path is None:
+        out_path = os.path.join(os.path.dirname(os.path.abspath(dir_a.rstrip("/"))),
+                                "compare-%s-and-%s.html" % (docs[0]["scenario"]["name"],
+                                                            docs[1]["scenario"]["name"]))
+    here = os.path.dirname(os.path.abspath(out_path))
+    links = [os.path.relpath(os.path.join(os.path.abspath(d), "report.html"), here)
+             for d in (dir_a, dir_b)]
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(report.render_compare(docs[0], docs[1], dir_a.rstrip("/"), dir_b.rstrip("/"),
+                                      links[0], links[1]))
+    return out_path
+
+
 def rereport(out_dir):
     """Judge a saved run again and rewrite its reports, without booting anything."""
     shown_dir, out_dir = out_dir, os.path.abspath(out_dir)
