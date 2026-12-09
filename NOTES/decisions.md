@@ -54,3 +54,14 @@ QNX6FS_SNAPSHOT_HOLD): while any hold is active no snapshot is made. The interpo
 traces hold and release. A position inside a hold is treated as unreachable by any cut, and
 a program's own fsync issued inside a hold does not count as a sync. This is what lets the
 fixed meterd report zero findings.
+
+## 2026-12-09: scenario files name a mount point and the files to install
+
+Brief: the sample scenario runs `/data/meterd ...` and has no key for where the disk under
+test is mounted or which binaries to put on the guest.
+
+On the mkqnximage guest `/data` is a partition of the system disk and is in use, so the disk
+under test cannot be mounted there. Scenarios therefore have two extra keys: `mount` (where
+the fs-qnx6 data disk is mounted, e.g. `/meter`) and `files` (guest name: host path, relative
+to the scenario file). The files are copied to a directory on the guest's PATH, so commands
+are written `meterd init` rather than `/data/meterd init`. Everything else is as in the brief.
