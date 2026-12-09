@@ -496,7 +496,7 @@ def compare(dir_a, dir_b, out_path=None):
         with open(os.path.join(d, "results.json")) as f:
             docs.append(judge_doc(json.load(f)))
     if out_path is None:
-        out_path = os.path.join(os.path.dirname(os.path.abspath(dir_a.rstrip("/"))),
+        out_path = os.path.join(os.path.dirname(dir_a.rstrip("/")),
                                 "compare-%s-and-%s.html" % (docs[0]["scenario"]["name"],
                                                             docs[1]["scenario"]["name"]))
     here = os.path.dirname(os.path.abspath(out_path))
