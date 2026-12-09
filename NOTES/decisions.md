@@ -44,3 +44,13 @@ Brief: s(t) is "the last sync the program itself issued", and the traced calls i
 POSIX lets sync() return before the data is written. So Blackout traces a program's sync()
 call but does not treat it as a point after which earlier calls are durable. The interposer
 forces its own snapshots with fsync on a descriptor in the filesystem.
+
+## 2026-12-09: calls made while the program holds snapshots are not recovery points
+
+Brief: the model lets the timer land in any gap between calls.
+
+The QNX documentation describes a per-descriptor snapshot hold (DCMD_FSYS_FILE_FLAGS with
+QNX6FS_SNAPSHOT_HOLD): while any hold is active no snapshot is made. The interposer therefore
+traces hold and release. A position inside a hold is treated as unreachable by any cut, and
+a program's own fsync issued inside a hold does not count as a sync. This is what lets the
+fixed meterd report zero findings.
