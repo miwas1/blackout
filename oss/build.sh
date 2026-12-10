@@ -32,7 +32,18 @@ build_flashdb() {
         oss/flashdb/fdbdrv.c "$V"/flashdb/src/*.c
 }
 
-for name in ${*:-flashdb}; do
+build_lmdb() {
+    local src=$V/lmdb/libraries/liblmdb
+    mkdir -p "$OUT/lmdb"
+    $QCC -O2 -W -Wall -Wno-unused-parameter -I"$src" -c "$src/mdb.c" -o "$OUT/lmdb/mdb.o"
+    $QCC -O2 -W -Wall -Wno-unused-parameter -I"$src" -c "$src/midl.c" -o "$OUT/lmdb/midl.o"
+    for tool in mdb_load mdb_copy mdb_dump mdb_stat; do   # LMDB's own tools, unchanged
+        $QCC -O2 -I"$src" -o "$OUT/lmdb/$tool" "$src/$tool.c" "$OUT/lmdb/mdb.o" "$OUT/lmdb/midl.o"
+    done
+    $QCC -O2 -Wall -I"$src" -o "$OUT/lmdb/lmdbdrv" oss/lmdb/lmdbdrv.c "$OUT/lmdb/mdb.o" "$OUT/lmdb/midl.o"
+}
+
+for name in ${*:-flashdb lmdb}; do
     echo "building $name"
     "build_$(echo "$name" | tr '-' '_')"
 done
