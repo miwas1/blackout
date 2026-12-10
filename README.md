@@ -11,6 +11,11 @@ and one command that drops you into QNX on the exact broken disk.
 
 ![The Blackout report for the buggy prepaid meter demo](docs/img/report.png)
 
+To inspect the interactive reports offline without installing QNX, open
+[docs/demo-report/meter-buggy.html](docs/demo-report/meter-buggy.html),
+[docs/demo-report/meter-fixed.html](docs/demo-report/meter-fixed.html), or
+[docs/demo-report/meter-compare.html](docs/demo-report/meter-compare.html) in any browser.
+
 QNX Global Hackathon entry, category **Developer Tooling & Host Tools**.
 
 - QNX version: **QNX SDP 8.0** (QNX OS 8.0.0)
@@ -62,8 +67,9 @@ A finding is a statement about the program under test and how it uses the filesy
 
 ## What a run looks like
 
-`run` records and judges. `confirm` then cuts the power for real for each finding. Both print
-the same summary; this is the buggy meter after both:
+`run` prints a verdict, the first findings, and the path to the report. Add `--confirm`
+to run real cuts for findings in the same command or `--verbose` to print the full timeline.
+The following shows an earlier verbose run of the buggy meter.
 
 ```
 $ ./bin/blackout run demos/meterd/recharge-buggy.yml
@@ -102,8 +108,9 @@ Blackout  prepaid-meter-recharge
 Each run writes `report.html` (the page above, self-contained), `results.json` and
 `junit.xml`. State ids differ from run to run because the filesystem stores timestamps.
 
-Exit status: 0 no findings, 1 findings, 2 the run itself failed, 3 nothing found but some
-disk states could not be analysed.
+Exit status: 0 no findings (complete run), 1 findings, 2 the run itself failed
+(bad scenario, missing prerequisite, guest trouble), 3 no findings but the run was incomplete
+(missing ack, non-zero workload exit, or states that could not be analysed), 130 interrupted.
 
 ## Cut the power for real
 
@@ -175,7 +182,9 @@ The scenario files are `demos/meterd/recharge-{buggy,fixed}.yml`,
   record, rewrites the balance, answers "RECHARGE OK", then fsyncs the balance. Its own first
   fsync commits "token spent, no credit". In the worst state the balance file is empty, its
   recovery resets it to zero, and the customer loses the opening credit as well. The fixed
-  build makes one commit record durable before it answers, and its recovery replays the log.
+  build makes one commit record durable before it answers, its recovery replays the log, and
+  the scenario also retries the same token after recovery and reboots once more on every
+  distinct disk state to confirm idempotency and durability.
 - **Gateway configuration** ([demos/config/](demos/config/)). Two files must change together.
   The buggy build is the careful-looking one: each file is replaced with temporary file,
   `fsync`, `rename`. Each file alone is never torn, but a snapshot covers the whole
@@ -267,7 +276,7 @@ real power cuts, and all 330 came back to an allowed state. The table for each s
    software.
 2. **Install QEMU** and give yourself KVM access:
    `sudo apt-get install -y qemu-system-x86 qemu-utils && sudo usermod -aG kvm $USER`
-3. **Check the environment:** `./scripts/check-env.sh` should print PASS on every line.
+3. **Check the environment:** `./bin/blackout doctor` (or `./scripts/check-env.sh`) should print PASS on every prerequisite.
 4. **Build the QNX guest image:** `./scripts/build-guest.sh` (uses `mkqnximage`).
 5. **Build the target side:** `source ~/qnx800/qnxsdp-env.sh && make`
 6. **Run a demo:** `./bin/blackout run demos/meterd/recharge-buggy.yml`, then open
@@ -308,17 +317,80 @@ rules:
 
 A rule is a command run on the recovered guest; exit status 0 means it holds. A plain rule
 must hold on every disk a power cut can leave. A rule with `after_ack` must hold on every
-disk a cut can leave once that ack has gone out.
+disk a cut can leave once that ack has gone out. Scenarios may also include optional `retry`
+and `retry_rules` keys: after recovery, Blackout runs the retry command, kills the guest,
+cold-boots a fresh QNX guest on the resulting disk, and checks `retry_rules`. The
+retry command must return 0 by default. Set `retry_statuses` to a YAML list of accepted
+exit codes if your application has an explicit “already applied” response. Write assertions
+for the exact state you expect, such as one ledger entry and a balance of exactly 60,000.
+
+### Check a stream of acknowledged operations
+
+Give an acknowledgment pattern a named `id` capture to check each distinct operation
+with a single rule. Blackout passes that ID to the guest check as `BLACKOUT_ACK_ID`.
+The check should assert what the client was promised. In the queue demo it verifies that
+the uploader sees that reading exactly once.
+
+```yaml
+acks:
+  accepted: '(?m)^ACCEPTED id=(?P<id>[0-9]+) '
+rules:
+  - name: accepted reading survives exactly once
+    after_ack: accepted
+    check: tqcheck has "$BLACKOUT_ACK_ID"
+```
+
+The first acknowledgment for each ID establishes its durability obligation. A live cut
+confirms a finding for that ID when the rerun emitted the acknowledgment before the cut
+and the recovery outcome matches. Use a repeatable workload and stable request IDs
+when running this scenario in CI.
+
+### Cut during recovery
+
+First list the recovery calls on one rebuilt workload state. Then select where to stop
+recovery and cut power. Blackout cold-boots the resulting disk and checks the promises
+that applied at the original workload cut.
+
+```sh
+blackout recovery-cut runs/telemetry-queue-fixed 2
+blackout recovery-cut runs/telemetry-queue-fixed 2 --after 1 --wait
+```
+
+Use `--workload-cut T` when the original cut happened after a later call and the selected
+state was still reachable at T. `--wait` allows a timer snapshot before the recovery cut.
+Each trial has a replay command and adds its results to the same HTML, JSON, and JUnit reports.
+
+### Gate a change in CI
+
+Run the same scenario against the baseline and candidate builds. Give each run a new
+output directory and publish both reports as job artifacts. `gate` groups findings by
+rule and operation ID, so changed call numbers do not create regressions by themselves.
+
+```sh
+./bin/blackout run demos/tqueue/accept-buggy.yml --out runs/queue-baseline --confirm
+./bin/blackout run demos/tqueue/accept-fixed.yml --out runs/queue-candidate
+./bin/blackout gate runs/queue-baseline runs/queue-candidate
+```
+
+The buggy baseline returns 1 because it has findings. Run the candidate and gate as
+separate commands so the comparison can still use that baseline.
+The gate exits 0 when there are no new findings, 1 for a regression, 2 for incompatible
+scenario contracts, and 3 for incomplete or reduced evidence. Use the `run` exit status
+when every finding should fail the job. For a local run, Blackout chooses a fresh directory
+if the scenario’s default output directory already exists.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `blackout run <scenario>` | Record on QNX, rebuild every power-cut disk, recover on each, judge, write the reports. |
+| `blackout doctor [--json]` | Check QNX SDP, `qcc`, QEMU, `blklogwrites`, KVM, guest image, and target build. |
+| `blackout run <scenario> [--confirm] [-v]` | Record, recover, and write reports. Add real confirmation cuts or print the full timeline. |
 | `blackout confirm <run>` | Cut the power for real for every finding that has a single cut that shows it. |
 | `blackout cut <run> --after K [--wait]` | Cut the power for real right after call K and show what comes back. |
 | `blackout replay <run> <k> [-c CMD]` | Boot QNX on the disk after call k; open a shell or run one command. |
 | `blackout compare <run-a> <run-b>` | One page showing two runs, such as a buggy and a fixed build. |
+| `blackout gate <baseline> <candidate>` | Exit nonzero for a new finding, an incompatible scenario, or reduced evidence. |
+| `blackout recovery-cut <run> <state-call> [--after K] [--wait]` | List recovery calls, or cut power during recovery and check another boot. |
 | `blackout report <run>` | Judge a saved run again and rewrite its reports. No guest needed. |
 
 ## How it works
@@ -352,8 +424,8 @@ function, including the Power-Safe snapshot hold (`DCMD_FSYS_FILE_FLAGS`,
   not seen.
 - `sync()` is traced but does not count as the program's own sync, because POSIX lets it
   return before the data is written.
-- A second power cut during recovery is not modelled. Neither are a full disk or write
-  errors.
+- Recovery trials exercise selected second cuts. The model covers power loss with a
+  functioning disk and filesystem.
 - Only the x86_64 QEMU target has been run.
 - If `chkqnx6fs` or the mount fails on a rebuilt disk, that state is reported as "not
   analysed" and left out of every verdict.
@@ -387,7 +459,7 @@ demos/expected.json   what Blackout should report for every scenario
 demos/sqlite/         ledger on upstream SQLite: fetch script, program, three scenarios
 scripts/              check-env.sh, build-guest.sh, run-demos.sh, validate.sh, validate.py
 tests/                Linux-only unit tests of the host logic
-docs/                 design, QNX usage map, hackathon notes, brief, plan
+docs/                 design, QNX usage map, hackathon notes, brief, plan, offline demo reports
 NOTES/                environment evidence and the decisions log
 spikes/               throwaway code from the first experiments
 ```

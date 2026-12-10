@@ -44,6 +44,7 @@ How the pieces fit together is in [DESIGN.md](DESIGN.md).
 | A power cut | [blackout/guest.py](../blackout/guest.py): `Guest.kill` | QEMU is killed; the guest gets no chance to shut down. |
 | A real power cut at a chosen call, and what QNX comes back with | [blackout/pipeline.py](../blackout/pipeline.py): `live_cut`, `link_live` | `blackout cut` and `blackout confirm` run the workload again with nothing forced, kill QEMU at the chosen call, boot a fresh QNX guest on the disk that was left, and compare the outcome with the rebuilt state the model predicted. |
 | The periodic snapshot, for real | [blackout/pipeline.py](../blackout/pipeline.py): `SNAPSHOT_WAIT`, `live_plan` | To show a timer-gap finding for real, the stopped guest is left alone for longer than fs-qnx6's documented default snapshot period (`snapshot=`, 10 seconds) before the cut. |
+| Interrupted recovery and reboot | [blackout/pipeline.py](../blackout/pipeline.py): `recovery_cut` | A QNX guest mounts a copied fs-qnx6 snapshot and runs the application's recovery command under the interposer. The host kills QEMU at the selected recovery boundary and boots another QNX guest to check the application's rules. |
 | Running the program's own recovery and the rules on QNX | [blackout/pipeline.py](../blackout/pipeline.py): `recover_one` | One fresh QNX guest per distinct disk state, several at a time. |
 | Dropping the developer into QNX on an exact disk | [blackout/pipeline.py](../blackout/pipeline.py): `replay` | `blackout replay <run> <k>` boots QNX on the disk after call k and opens a shell. |
 

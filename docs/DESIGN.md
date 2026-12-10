@@ -72,7 +72,8 @@ The code is [blackout/model.py](../blackout/model.py). It is pure logic and has 
    so their order is the order of events.
 2. **Rebuild.** Read the log, find the markers, and replay the log up to each one to get
    D(k). Identical filesystems are found by hashing the filesystem partition, so each is kept
-   once.
+   once. A missing marker or failed forced snapshot at a point that should have a state is
+   incomplete evidence. Its reachable pairs count as unanalysed.
 3. **Recover.** Boot a fresh QNX guest on each distinct state. Run `chkqnx6fs`, mount, run
    the scenario's recovery command, then every rule. Several guests run at once. If the check
    or the mount fails, the state is "not analysed" and is left out of every verdict.
@@ -91,7 +92,15 @@ longer than the filesystem's documented 10-second snapshot period.
 The outcome is compared with the rebuilt states the model allows at that point. It matches
 "exactly" when the recovery command and every check printed the same text, and "by verdict"
 when only pass and fail agree. A finding is confirmed when the cut came back to the state the
-finding names. An ack finding that depends on the timer has no single cut and is not tried.
+finding names. An acknowledgment finding also requires evidence of the relevant
+acknowledgment in the live trace. An ack finding that depends on the timer has no single cut
+and is not tried.
+
+`blackout recovery-cut` copies one rebuilt disk, runs the recovery command under the
+interposer with snapshot forcing disabled, and kills QEMU at a selected recovery call. A new
+guest runs recovery again on the interrupted disk. Blackout checks plain rules and obligations
+from acknowledgments seen by the selected workload cut. Each trial keeps its interrupted
+disk for replay. The command probes one second-cut point at a time.
 
 ### Other commands
 
@@ -100,6 +109,7 @@ finding names. An ack finding that depends on the timer has no single cut and is
 | `blackout replay <run> <k>` | Boots QNX on the disk after call k and opens a shell; `-c` runs one command. |
 | `blackout report <run>` | Judges a saved run again and rewrites its reports. No guest needed. |
 | `blackout compare <a> <b>` | One page showing two runs, such as a buggy and a fixed build. |
+| `blackout gate <baseline> <candidate>` | Gate on new findings or reduced evidence using stable rule and operation identities. |
 
 Exit status: 0 no findings, 1 findings, 2 the run itself failed, 3 no findings but some states
 could not be analysed.
@@ -142,6 +152,11 @@ the data after an entry is `nr_sectors` times the sector size.
 | `recover` | What the device would run at boot. |
 | `acks` | Name and pattern of each acknowledgement in the program's output. |
 | `rules` | Each has a `name`, a `check` command (exit 0 means it holds) and optionally `after_ack`. |
+| `retry`, `retry_rules`, `retry_statuses` | Run a retry after recovery, then cold-boot and check it. Retry must exit with one of the declared codes, defaulting to 0. |
+
+An acknowledgment regex with a named `id` group binds its rules once per distinct ID.
+Blackout uses the first occurrence of that ID and sets `BLACKOUT_ACK_ID` for its check.
+The recorded rule templates and acknowledgment patterns are the contract used by the CI gate.
 
 **A results directory** (`runs/<name>/`) holds `results.json`, `report.html`, `junit.xml`, the
 scenario's files, the recording (`record/`), one image per distinct state (`states/`), the
@@ -169,7 +184,7 @@ loops over `blackout cut` on a copy of the run in `runs/sweep/`.
 - One writer at a time. Calls are serialised inside a process, not across processes.
 - The interposer sees libc calls. Writes through `mmap` and statically linked programs are not
   seen. That is why the SQLite demo does not use WAL mode.
-- A second power cut during recovery is not modelled. Neither are a full disk or write errors.
+- Recovery trials cover selected second cuts. A full disk and write errors remain outside the model.
 - A report covers one recorded run. It says nothing about other inputs.
 - Only the x86_64 QEMU target has been run.
 
