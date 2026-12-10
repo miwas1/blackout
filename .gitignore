@@ -42,3 +42,6 @@ NOTES/anomalies.md
 
 # Upstream SQLite source fetched by demos/sqlite/fetch.sh
 demos/sqlite/vendor/
+
+# Open-source projects under test, fetched by oss/fetch.sh
+oss/vendor/
