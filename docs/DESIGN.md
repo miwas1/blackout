@@ -7,7 +7,9 @@ This is the one description of how Blackout works today. The other documents fee
 | [../README.md](../README.md) | The product page: what it does, results, quick start. |
 | [QNX_USAGE.md](QNX_USAGE.md) | Each QNX-specific mechanism mapped to its file and function. |
 | [VALIDATION.md](VALIDATION.md) | How Blackout itself is tested: use cases with known answers, predictions written first, real power cuts. |
-| [../oss/README.md](../oss/README.md) | Six real open-source projects to test next, with ten predicted catches each and the gaps in Blackout they expose. Nothing in it has been run. |
+| [../oss/README.md](../oss/README.md) | Six real open-source projects, with ten predicted catches each, written before any ran. |
+| [../oss/RESULTS.md](../oss/RESULTS.md) | What Blackout reported on five of them, rule by rule, against those predictions. |
+| [ROADMAP.md](ROADMAP.md) | The plan for the gaps those runs exposed and for the features still missing. |
 | [HACKATHON.md](HACKATHON.md) | What the hackathon's rules and licence say, and the submission checklist. |
 | [BRIEF.md](BRIEF.md) | The kickoff brief, verbatim. The engine follows it. |
 | [plan/](plan/) | The owner's implementation plan and task backlog: a different, larger design. Five of its ideas were taken; see the last section. |

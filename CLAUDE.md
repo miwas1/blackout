@@ -15,7 +15,8 @@ Where things go:
 - `docs/BRIEF.md`: the brief. `docs/DESIGN.md`: the design as built. `docs/QNX_USAGE.md`: the QNX mechanism map.
 - `docs/VALIDATION.md`: how Blackout itself is tested; its results table is written by `scripts/validate.py --update`.
 - `demos/expected.json`: what Blackout should report for every scenario. Write the expectation before the first run of a new scenario.
-- `oss/`: real open-source projects to test Blackout on. `oss/fetch.sh` downloads them at pinned commits into `oss/vendor/` (not committed); `oss/README.md` lists what Blackout should catch in each, written before any run.
+- `oss/`: real open-source projects to test Blackout on. `oss/fetch.sh` downloads them at pinned commits into `oss/vendor/` (not committed), `oss/build.sh` builds them for QNX, `oss/run.sh <project>` runs their scenarios. `oss/README.md` holds the predictions, `oss/expected.json` the same per rule, `oss/RESULTS.md` what was reported (written by `oss/check.py --markdown`).
+- `docs/ROADMAP.md`: the plan for the gaps in Blackout and the features still missing.
 - `docs/HACKATHON.md`: what the hackathon's rules and licence say, and the submission checklist.
 - `docs/plan/`: the owner's implementation plan and backlog, for a different design; the code follows the brief.
 - `NOTES/gates.md`: Phase 1 evidence (commands and raw output).
