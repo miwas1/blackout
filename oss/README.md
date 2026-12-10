@@ -3,13 +3,15 @@
 Blackout has been tested on programs we wrote and on SQLite. This directory lines up six more
 real projects and says, for each, ten things Blackout should catch.
 
-**Nothing here has been run.** Every item below is a prediction written before any run, from
-reading the project's source at the pinned commit. The file and line references are to that
-source. A prediction can be wrong; that is the point of writing it down first.
+Every item below is a prediction written before any run, from reading the project's source
+at the pinned commit. The file and line references are to that source. A prediction can be
+wrong; that is the point of writing it down first. This file was written first and is kept
+as it was. What happened when the projects ran is in [RESULTS.md](RESULTS.md).
 
 ```
 oss/fetch.sh            # downloads all six at pinned commits into oss/vendor/ (not committed)
-oss/fetch.sh lmdb vim   # or only some
+oss/build.sh            # builds them for QNX 8.0 x86_64 into build/oss/
+oss/run.sh flashdb vim  # runs a project's scenarios on QNX and compares with expected.json
 ```
 
 ## The projects
@@ -55,6 +57,11 @@ Reading the code turned up four gaps in Blackout itself. They decide the order o
 | A write on a descriptor opened with `O_DSYNC` is not treated as a sync. | LMDB's default commit writes its meta page that way (`mdb.c:4345`, `:4012`) and calls no `fsync` after it. | Run a gate experiment on the guest first, then decide how the model counts such a write. Until then, test LMDB only with `MDB_NOSYNC`, `MDB_NOMETASYNC` and its tools. |
 | A workload that is a daemon plus clients has not been tried. | Mosquitto broker, dlt-daemon, dnsmasq. | A workload script that starts the daemon under the interposer, drives it with client tools, prints the ack line when the client returns, and stops the daemon. The real-cut mode must cope with a paused daemon while a client waits. |
 | Writes through `mmap` are invisible. | LMDB with `MDB_WRITEMAP`. | Out of reach. Blackout should say "cannot analyse", not "no findings". |
+
+Running the projects exposed three more, described in [RESULTS.md](RESULTS.md): a recovery
+or check that never returns stops the whole run; an acknowledgment that is the program's exit
+status cannot be confirmed by a real cut; and LMDB's default mode does not start on the guest
+at all.
 
 Not gaps: the host rebuilds disks from the block-level write log, so programs that position
 with `lseek` and then `write` (FlashDB, Vim's swap file, LMDB's multi-page writes) need nothing
