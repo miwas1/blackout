@@ -141,6 +141,7 @@ class Scenario:
     retry: str = ""
     retry_rules: list = field(default_factory=list)
     retry_statuses: list = field(default_factory=lambda: [0])
+    timeout: int = 60   # seconds the recovery command and each check may take on the guest
     acks: dict = field(default_factory=dict)
     files: dict = field(default_factory=dict)  # name on the guest -> path on the host
 
@@ -148,6 +149,7 @@ class Scenario:
         doc = {
             "name": self.name, "source": self.source, "disk_mib": self.disk_mib, "mount": self.mount,
             "setup": self.setup, "workload": self.workload, "recover": self.recover,
+            "timeout": self.timeout,
             "acks": dict(self.acks),
             "rules": [r.to_json() for r in self.rules],
         }
@@ -192,7 +194,7 @@ def load(path):
     if not isinstance(doc, dict):
         raise ScenarioError("%s: the top level must be a mapping" % path)
     known = {"name", "disk_size", "mount", "setup", "workload", "recover", "retry", "retry_rules", "retry_statuses",
-             "acks", "rules", "files"}
+             "timeout", "acks", "rules", "files"}
     for key in doc:
         if key not in known:
             raise ScenarioError("%s: unknown key %r" % (path, key))
@@ -262,6 +264,11 @@ def load(path):
             raise ScenarioError("%s: file %r not found at %s (run 'make' first?)" % (path, guest_name, full))
         files[guest_name] = full
 
+    raw_timeout = doc.get("timeout", "60")
+    if not isinstance(raw_timeout, str) or not re.fullmatch(r"[0-9]{1,4}", raw_timeout) \
+            or not 1 <= int(raw_timeout) <= 3600:
+        raise ScenarioError("%s: 'timeout' must be a number of seconds from 1 to 3600" % path)
+
     mount = doc.get("mount") or "/blackout"
     parts = [p for p in mount.split("/") if p]
     if not re.fullmatch(r"/[A-Za-z0-9._/-]+", mount) or not parts or any(p in (".", "..") for p in parts):
@@ -273,4 +280,5 @@ def load(path):
         source=path,
         disk_mib=_size_mib(doc.get("disk_size", "64M")), mount=mount,
         setup=doc.get("setup", ""), recover=doc.get("recover", ""),
-        retry=retry, retry_rules=retry_rules, retry_statuses=retry_statuses, acks=acks, files=files)
+        retry=retry, retry_rules=retry_rules, retry_statuses=retry_statuses,
+        timeout=int(raw_timeout), acks=acks, files=files)

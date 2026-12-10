@@ -33,6 +33,7 @@ TAG = "@@BLACKOUT"
 # Seconds a live cut waits when the periodic snapshot is meant to land first. The QNX
 # documentation gives fs-qnx6's default snapshot period as 10 seconds.
 SNAPSHOT_WAIT = 13
+TIMED_OUT = 124  # blackout-helper limit: the command did not finish in time
 
 
 class PipelineError(Exception):
@@ -147,6 +148,7 @@ def scenario_of(doc, out_dir):
                              setup=s["setup"], recover=s["recover"],
                              retry=s.get("retry", ""), retry_rules=retry_rules,
                              retry_statuses=s.get("retry_statuses", [0]),
+                             timeout=s.get("timeout", 60),
                              acks=s["acks"], files=files)
 
 
@@ -262,8 +264,16 @@ def rebuild(scn, out_dir, rec, say):
 
 # ---------------------------------------------------------------- recover
 
+def _limited(scn, command):
+    """A guest command line that gives `command` the scenario's time limit."""
+    return "blackout-helper limit %d sh -c %s" % (scn.timeout, _sh_quote(command))
+
+
 def _recover_script(scn, rules=None, run_retry=False):
-    """Check and mount the disk, then only if both succeed run recover, rules, and optional retry."""
+    """Check and mount the disk, then only if both succeed run recover, rules, and optional retry.
+
+    The recovery command, each check and the retry run under blackout-helper's time limit,
+    so one that never returns ends with status TIMED_OUT instead of hanging the guest."""
     active_rules = scn.rules if rules is None else rules
     qmount = _sh_quote(scn.mount)
     lines = [
@@ -285,7 +295,8 @@ def _recover_script(scn, rules=None, run_retry=False):
         "  mount -t qnx6 %s %s > mount.out 2>&1; mnt_rc=$?; echo '%s mount '$mnt_rc"
         % (disk.GUEST_FS_DEV, qmount, TAG),
         "  if [ $mnt_rc -eq 0 ]; then",
-        "    ( %s ) > recover.out 2>&1; rec_rc=$?; echo '%s recover '$rec_rc" % (scn.recover or "true", TAG),
+        "    %s > recover.out 2>&1; rec_rc=$?; echo '%s recover '$rec_rc"
+        % (_limited(scn, scn.recover or "true"), TAG),
         "    if [ $rec_rc -eq 0 ]; then",
         "      :",
     ])
@@ -293,9 +304,9 @@ def _recover_script(scn, rules=None, run_retry=False):
         command = rule.check
         if rule.operation_id is not None:
             command = "export BLACKOUT_ACK_ID=%s; %s" % (_sh_quote(rule.operation_id), command)
-        lines.append("    ( %s ) > rule%d.out 2>&1; echo '%s rule%d '$?" % (command, i, TAG, i))
+        lines.append("    %s > rule%d.out 2>&1; echo '%s rule%d '$?" % (_limited(scn, command), i, TAG, i))
     if run_retry and scn.retry:
-        lines.append("    ( %s ) > retry.out 2>&1; echo '%s retry '$?" % (scn.retry, TAG))
+        lines.append("    %s > retry.out 2>&1; echo '%s retry '$?" % (_limited(scn, scn.retry), TAG))
     lines.extend([
         "    fi",
         "  fi",
@@ -324,11 +335,14 @@ def _parse_recovery_outcome(scn, output, rules=None):
     mnt_rc = status.get("mount")
     rec_rc = status.get("recover")
     reasons = []
+    # A recovery that never returns is a failure of the program, not a state we could not
+    # look at: every rule is reported as broken on that disk.
+    stuck = chk_rc == 0 and mnt_rc == 0 and rec_rc == TIMED_OUT
     if chk_rc != 0:
         reasons.append("chkqnx6fs failed (status %s)" % chk_rc)
     elif mnt_rc != 0:
         reasons.append("mount failed (status %s)" % mnt_rc)
-    else:
+    elif not stuck:
         if scn.recover and rec_rc != 0:
             reasons.append("recover command failed (status %s)" % rec_rc)
         for i, rule in enumerate(active_rules):
@@ -348,7 +362,36 @@ def _parse_recovery_outcome(scn, output, rules=None):
         rc = status.get("rule%d" % i)
         result["rules"][rule.name] = {"ok": rc == 0, "status": rc,
                                       "output": files.get("rule%d" % i, "")}
+        if stuck:
+            result["rules"][rule.name] = {
+                "ok": False, "status": None,
+                "output": "the recovery command did not finish within %d seconds, so this check was not run"
+                          % scn.timeout}
     return result, status, files
+
+
+def _script_timeout(scn, commands):
+    """How long the host waits for a recovery script: every command's limit, plus slack."""
+    return 120 + scn.timeout * commands
+
+
+def _guest_ready(run, image, disk_args, scn):
+    """A booted guest with the scenario's files and Blackout's own tools on it.
+
+    Booting a guest or copying files to it fails now and then for reasons that have nothing
+    to do with the disk under test (a slow start, an SSH connection that times out). One
+    such failure used to end the whole run, so it is tried a second time before giving up."""
+    for attempt in (1, 2):
+        guest = Guest(run, image, disk_args, smp=1)
+        try:
+            guest.start()
+            guest.push({**_target_tools(), **scn.files}, GUEST_BIN)
+            return guest
+        except GuestError:
+            guest.kill()
+            _unlink_quiet(os.path.join(run, "sys.qcow2"))
+            if attempt == 2:
+                raise
 
 
 def _recover_state(scn, run, image, state, do_retry=True):
@@ -359,11 +402,11 @@ def _recover_state(scn, run, image, state, do_retry=True):
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", state, "-F", "raw", overlay],
                    check=True)
     try:
-        guest = Guest(run, image, plain_disk(overlay, "qcow2"), smp=1).start()
+        guest = _guest_ready(run, image, plain_disk(overlay, "qcow2"), scn)
         try:
-            guest.push(scn.files, GUEST_BIN)
             _rc, output = guest.run_script("recover.sh",
-                                           _recover_script(scn, run_retry=bool(do_retry and scn.retry)))
+                                           _recover_script(scn, run_retry=bool(do_retry and scn.retry)),
+                                           timeout=_script_timeout(scn, len(scn.rules) + 2))
         finally:
             guest.kill()
             _unlink_quiet(os.path.join(run, "sys.qcow2"))
@@ -377,11 +420,11 @@ def _recover_state(scn, run, image, state, do_retry=True):
             # Cold-boot a second fresh guest on the post-retry overlay to verify durability.
             retry_run = os.path.join(run, "retry")
             os.makedirs(retry_run, exist_ok=True)
-            retry_guest = Guest(retry_run, image, plain_disk(overlay, "qcow2"), smp=1).start()
+            retry_guest = _guest_ready(retry_run, image, plain_disk(overlay, "qcow2"), scn)
             try:
-                retry_guest.push(scn.files, GUEST_BIN)
                 _rrc, rout = retry_guest.run_script(
-                    "retry_check.sh", _recover_script(scn, rules=scn.retry_rules, run_retry=False))
+                    "retry_check.sh", _recover_script(scn, rules=scn.retry_rules, run_retry=False),
+                    timeout=_script_timeout(scn, len(scn.retry_rules) + 1))
             finally:
                 retry_guest.kill()
                 _unlink_quiet(os.path.join(retry_run, "sys.qcow2"))

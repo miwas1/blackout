@@ -153,6 +153,7 @@ the data after an entry is `nr_sectors` times the sector size.
 | `acks` | Name and pattern of each acknowledgement in the program's output. |
 | `rules` | Each has a `name`, a `check` command (exit 0 means it holds) and optionally `after_ack`. |
 | `retry`, `retry_rules`, `retry_statuses` | Run a retry after recovery, then cold-boot and check it. Retry must exit with one of the declared codes, defaulting to 0. |
+| `timeout` | Seconds the recovery command and each check may take on the guest, 60 by default. `blackout-helper limit` enforces it. A check that runs out of time is a failed check; a recovery that runs out of time breaks every rule on that disk. |
 
 An acknowledgment regex with a named `id` group binds its rules once per distinct ID.
 Blackout uses the first occurrence of that ID and sets `BLACKOUT_ACK_ID` for its check.

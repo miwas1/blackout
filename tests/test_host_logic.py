@@ -285,5 +285,69 @@ class TraceFile(unittest.TestCase):
         self.assertEqual(len(tr.calls), 1)
 
 
+class TimeLimit(unittest.TestCase):
+    """What the host makes of a recovery command or a check that ran out of time."""
+
+    def scn(self):
+        return scenario.Scenario(name="t", workload="w", recover="rec", timeout=7,
+                                 rules=[scenario.Rule("r1", "c1"), scenario.Rule("r2", "c2")])
+
+    def output(self, statuses, files):
+        from blackout import pipeline
+        lines = ["%s %s %d" % (pipeline.TAG, name, rc) for name, rc in statuses]
+        for name, text in files.items():
+            lines += ["%s-FILE %s" % (pipeline.TAG, name), text]
+        return "\n".join(lines).encode()
+
+    def test_every_command_runs_under_the_limit(self):
+        from blackout import pipeline
+        script = pipeline._recover_script(self.scn())
+        self.assertIn("blackout-helper limit 7 sh -c 'rec' > recover.out", script)
+        self.assertIn("blackout-helper limit 7 sh -c 'c1' > rule0.out", script)
+        self.assertIn("blackout-helper limit 7 sh -c 'c2' > rule1.out", script)
+
+    def test_a_check_that_runs_out_of_time_is_a_failed_check(self):
+        from blackout import pipeline
+        out = self.output([("chk", 0), ("mount", 0), ("recover", 0), ("rule0", pipeline.TIMED_OUT), ("rule1", 0)],
+                          {"rule0": "did not finish within 7 seconds", "rule1": "OK"})
+        result, _status, _files = pipeline._parse_recovery_outcome(self.scn(), out)
+        self.assertTrue(result["analysed"])
+        self.assertFalse(result["rules"]["r1"]["ok"])
+        self.assertIn("did not finish", result["rules"]["r1"]["output"])
+        self.assertTrue(result["rules"]["r2"]["ok"])
+
+    def test_a_recovery_that_runs_out_of_time_breaks_every_rule(self):
+        from blackout import pipeline
+        out = self.output([("chk", 0), ("mount", 0), ("recover", pipeline.TIMED_OUT)],
+                          {"recover": "did not finish within 7 seconds"})
+        result, _status, _files = pipeline._parse_recovery_outcome(self.scn(), out)
+        self.assertTrue(result["analysed"])
+        for name in ("r1", "r2"):
+            self.assertFalse(result["rules"][name]["ok"])
+            self.assertIn("recovery command did not finish within 7 seconds", result["rules"][name]["output"])
+
+    def test_a_recovery_that_fails_outright_is_still_not_analysed(self):
+        from blackout import pipeline
+        out = self.output([("chk", 0), ("mount", 0), ("recover", 3)], {})
+        result, _status, _files = pipeline._parse_recovery_outcome(self.scn(), out)
+        self.assertFalse(result["analysed"])
+
+    def test_timeout_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.yml")
+            body = "name: t\nworkload: w\nrules:\n  - name: r\n    check: c\n"
+            with open(path, "w") as f:
+                f.write(body + "timeout: 20\n")
+            self.assertEqual(scenario.load(path).timeout, 20)
+            self.assertEqual(scenario.load(path).to_json()["timeout"], 20)
+            with open(path, "w") as f:
+                f.write(body)
+            self.assertEqual(scenario.load(path).timeout, 60)
+            with open(path, "w") as f:
+                f.write(body + "timeout: soon\n")
+            with self.assertRaises(scenario.ScenarioError):
+                scenario.load(path)
+
+
 if __name__ == "__main__":
     unittest.main()

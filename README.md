@@ -324,6 +324,11 @@ retry command must return 0 by default. Set `retry_statuses` to a YAML list of a
 exit codes if your application has an explicit “already applied” response. Write assertions
 for the exact state you expect, such as one ledger entry and a balance of exactly 60,000.
 
+The recovery command and each check get 60 seconds on the guest; `timeout:` changes that. A
+check that does not finish in time is reported as a broken rule, and so is every rule on a
+disk whose recovery does not finish. A program that hangs after a power cut is a finding, not
+a reason for the run to stop.
+
 ### Check a stream of acknowledged operations
 
 Give an acknowledgment pattern a named `id` capture to check each distinct operation

@@ -38,6 +38,7 @@ How the pieces fit together is in [DESIGN.md](DESIGN.md).
 | Mechanism | Where | What it does there |
 | --- | --- | --- |
 | `qcc -Vgcc_ntox86_64` | [Makefile](../Makefile) | Builds `libblackout.so`, `blackout-helper` and the demo programs for QNX 8.0 x86_64. |
+| `fork`, `setpgid`, `waitpid`, `kill` on a process group | [target/blackout-helper.c](../target/blackout-helper.c): `limit` | Gives the recovery command and each check a time limit on the guest, which has no `timeout` utility, and kills everything the command started when it runs out. |
 | `mkqnximage --type=qemu --arch=x86_64` | [scripts/build-guest.sh](../scripts/build-guest.sh) | Builds the QNX 8.0 image every guest boots: `ifs.bin` and a system disk with `sshd`. |
 | Booting the image's IFS with QEMU's `-kernel`, system disk on IDE | [blackout/guest.py](../blackout/guest.py): `Guest.start` | Each guest boots on a throwaway overlay of the system disk. |
 | `devb-eide` passes filesystem flushes to the device | [blackout/guest.py](../blackout/guest.py): `logged_disk` | The disk under test is the second IDE disk, attached through QEMU's `blklogwrites`, so the host log holds every write and flush the guest issued. |
