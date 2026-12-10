@@ -196,6 +196,50 @@ loops over `blackout cut` on a copy of the run in `runs/sweep/`.
 - A report covers one recorded run. It says nothing about other inputs.
 - Only the x86_64 QEMU target has been run.
 
+## Prior art and what is specific to QNX
+
+Blackout did not invent testing for power loss by record and replay. The nearest existing
+work, and what Blackout shares with each:
+
+| Work | What it does | What Blackout shares with it |
+| --- | --- | --- |
+| ALICE ([Pillai et al., OSDI 2014](https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai)) | Traces an application's file calls, builds the states a crash could leave from an abstract model of how a filesystem persists those calls, and runs the application's own checker on each state. | The subject: the application, judged against rules its developer states. |
+| CrashMonkey and Ace ([Mohan et al., OSDI 2018](https://www.usenix.org/conference/osdi18/presentation/mohan)) | Records block I/O under a workload, replays it up to a crash point, and tests whether the filesystem recovers correctly. | The method: record at the block layer, replay to a point, check after recovery. |
+| [dm-log-writes](https://docs.kernel.org/admin-guide/device-mapper/log-writes.html) | A device-mapper target that logs every write so a test can replay the log to a mark and run a check there. Filesystem test suites use it for power-fail tests. | The log format. QEMU's `blklogwrites` driver writes the same format, and that log is what Blackout reads. |
+| A power-failure testbed ([Kelly, ACM Queue 2020](https://queue.acm.org/detail.cfm?id=3400902)) | Software cuts the real power of a machine at times it chooses, to test programs that must survive the cut. | The real cut in `blackout cut` and `blackout confirm`. |
+
+None of these runs a QNX target or carries a model of the Power-Safe filesystem. On QNX the
+documentation covers the filesystem's side: `chkqnx6fs` checks the filesystem's own
+structures and knows nothing of an application's rules. A web search on 11 December 2026 for a
+tool that checks an application's data across a power cut on QNX found none. A search is not
+proof, and a team's in-house test rig would not show up in one.
+
+What Blackout adds comes from QNX:
+
+1. **The model is the documented Power-Safe one.** A cut comes back to the last stable
+   snapshot, and the documentation says when snapshots are made. So a recorded run of N calls
+   has at most N+1 disks a cut can leave, and for each the model says whether a cut reaches it
+   for certain or only if the periodic snapshot fires in one gap. The three classes of finding
+   are consequences of that model. An own-sync gap exists because a snapshot covers the whole
+   filesystem, so the `fsync` of one file makes every other file's unfinished change durable
+   with it.
+2. **The filesystem makes each candidate disk itself.** Blackout does not build crash states
+   by dropping or reordering blocks, or from an abstract model of a filesystem. The interposer
+   asks fs-qnx6 for a snapshot after each call, on a real guest, and the write log up to the
+   marker is that disk as the filesystem wrote it.
+3. **Snapshot holds are part of the model.** The interposer watches the program take and
+   release `QNX6FS_SNAPSHOT_HOLD`, a call made under a hold is not a recovery point, and the
+   gateway demo's fix is that hold.
+4. **Every state is judged on QNX.** A fresh guest runs `chkqnx6fs`, mounts the disk, and runs
+   the program's own recovery before any rule is checked.
+5. **The reconstruction is checked against real power cuts on QNX.** `blackout confirm` cuts
+   where a finding says something breaks, and `scripts/sweep.py` cuts after every call. The
+   results are in [VALIDATION.md](VALIDATION.md).
+
+The interposition by `LD_PRELOAD` and the host's block log are general techniques. What ties
+the tool to QNX is the model and the mechanisms above. Acknowledgments sent by QNX message
+passing are the next step in that direction; see the second alternative below.
+
 ## Competing approaches
 
 Two credible alternatives were weighed against the `LD_PRELOAD` snapshot-forcing design:

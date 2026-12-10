@@ -232,6 +232,23 @@ full disks, and write errors are outside this coverage. Recovery-cut trials exer
 selected second cuts. Missing capture or recovery evidence is surfaced in the report.
 [Model and implementation](docs/DESIGN.md) · [QNX mechanisms](docs/QNX_USAGE.md)
 
+### Prior art
+
+Recording block writes and replaying them to a crash point is an established technique.
+[ALICE](https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai)
+checks applications against an abstract model of how a filesystem persists their calls.
+[CrashMonkey](https://www.usenix.org/conference/osdi18/presentation/mohan) replays block I/O
+to test filesystems. QEMU's `blklogwrites` driver, which Blackout reads, writes the
+[dm-log-writes](https://docs.kernel.org/admin-guide/device-mapper/log-writes.html) format
+used for power-fail tests of filesystems. None of them runs a QNX target.
+
+Blackout brings the technique to applications on QNX, and what it adds comes from QNX. Its
+model is the documented Power-Safe snapshot behaviour. The filesystem itself makes each
+candidate disk on a real guest, so no crash state is simulated. Snapshot holds are tracked and
+can be the fix. Real power cuts on QNX check the reconstruction. A web search on 11 December
+2026 found no tool that checks an application's data across a power cut on QNX.
+[Prior art and what is specific to QNX](docs/DESIGN.md#prior-art-and-what-is-specific-to-qnx)
+
 ## Command reference
 
 Run these with `./bin/blackout` from the repository root.
