@@ -1,0 +1,30 @@
+# LMDB with MDB_NOSYNC: a commit returns, and the environment is closed, with nothing synced.
+# oss/README.md, LMDB items 1 and 2.
+name: oss-lmdb-nosync
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db && lmdbdrv /lm/db default put k0 v0
+workload: lmdbdrv /lm/db nosync put k1 v1
+recover:  lmdbdrv /lm/db default check; true
+acks:
+  committed: 'committed k1'
+  closed:    'closed k1'
+rules:
+  - name: the database opens and every record reads
+    check: lmdbdrv /lm/db default check
+  - name: a key committed earlier keeps its value
+    check: lmdbdrv /lm/db default is k0 v0
+  - name: the new key is absent or complete
+    check: lmdbdrv /lm/db default oneof k1 - v1
+  - name: a key whose commit returned is there
+    after_ack: committed
+    check: lmdbdrv /lm/db default is k1 v1
+  - name: a committed key is there after the environment was closed
+    after_ack: closed
+    check: lmdbdrv /lm/db default is k1 v1

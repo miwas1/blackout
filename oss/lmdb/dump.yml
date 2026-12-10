@@ -1,0 +1,21 @@
+# LMDB's own export tool, mdb_dump -f. oss/README.md, LMDB item 9.
+name: oss-lmdb-dump
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db && lmdbdrv /lm/db default put k0 v0 && i=1; while [ $i -le 250 ]; do echo k$i; echo v$i; i=$((i+1)); done > in.txt && mdb_load -T -f in.txt /lm/db
+workload: mdb_dump -p -f /lm/export.txt /lm/db && echo DUMPED
+recover:  lmdbdrv /lm/db default check; true
+acks:
+  dumped: 'DUMPED'
+rules:
+  - name: the database being exported is intact
+    check: lmdbdrv /lm/db default count 251 251
+  - name: after the export tool exits 0, the export is complete
+    after_ack: dumped
+    check: grep -q DATA=END /lm/export.txt

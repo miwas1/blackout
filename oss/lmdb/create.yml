@@ -1,0 +1,23 @@
+# Creating a new LMDB environment and making the first commit, with default flags.
+# oss/README.md, LMDB item 10.
+name: oss-lmdb-create
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db
+workload: lmdbdrv /lm/db default put k1 v1
+# No recovery step, and the read-only tool is checked first: a read-write open repairs an
+# empty data file, so the question is what a read-only tool sees if it gets there first.
+recover:  true
+acks:
+  committed: 'committed k1'
+rules:
+  - name: the environment is absent, or mdb_stat can read it
+    check: test ! -e /lm/db/data.mdb || mdb_stat /lm/db
+  - name: the database opens and every record reads
+    check: lmdbdrv /lm/db default check

@@ -152,5 +152,145 @@
     "basis": "code"
    }
   }
+ },
+ "oss-lmdb-nosync": {
+  "project": "LMDB",
+  "rules": {
+   "the database opens and every record reads": {
+    "expect": "clean"
+   },
+   "a key committed earlier keeps its value": {
+    "expect": "clean"
+   },
+   "the new key is absent or complete": {
+    "expect": "clean"
+   },
+   "a key whose commit returned is there": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 1,
+    "basis": "code"
+   },
+   "a committed key is there after the environment was closed": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 2,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-lmdb-nometasync": {
+  "project": "LMDB",
+  "rules": {
+   "the database opens and every record reads": {
+    "expect": "clean"
+   },
+   "a key committed earlier keeps its value": {
+    "expect": "clean"
+   },
+   "the first committed key is there": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 3,
+    "basis": "code"
+   },
+   "the last committed key is there": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 3,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-lmdb-load": {
+  "project": "LMDB",
+  "rules": {
+   "the database opens and every record reads": {
+    "expect": "clean"
+   },
+   "an import is all or nothing": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 4,
+    "basis": "code"
+   },
+   "after the import tool exits 0, every record is there": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-lmdb-copy": {
+  "project": "LMDB",
+  "rules": {
+   "the database being copied is intact": {
+    "expect": "clean"
+   },
+   "a backup that exists can be read completely": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 6,
+    "basis": "run"
+   },
+   "after the backup tool exits 0, the backup holds every record": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 5,
+    "basis": "code"
+   },
+   "there is a complete backup, or the backup can be made now": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 8,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-lmdb-dump": {
+  "project": "LMDB",
+  "rules": {
+   "the database being exported is intact": {
+    "expect": "clean"
+   },
+   "after the export tool exits 0, the export is complete": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 9,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-lmdb-create": {
+  "project": "LMDB",
+  "rules": {
+   "the environment is absent, or mdb_stat can read it": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 10,
+    "basis": "run"
+   },
+   "the database opens and every record reads": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-lmdb-default-commit": {
+  "project": "LMDB",
+  "rules": {
+   "the database opens and every record reads": {
+    "expect": "clean"
+   },
+   "a key committed earlier keeps its value": {
+    "expect": "clean"
+   },
+   "the new key is absent or complete": {
+    "expect": "clean"
+   },
+   "a key whose commit returned is there": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "basis": "run",
+    "note": "Expected to be a false alarm of Blackout's model, which does not count a write on an O_DSYNC descriptor as a sync. The real power cut for this finding decides."
+   }
+  }
  }
 }

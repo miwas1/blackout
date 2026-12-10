@@ -1,0 +1,24 @@
+# LMDB's own import tool, mdb_load, on 250 records: it commits every 100 records without
+# syncing and syncs once at the end. oss/README.md, LMDB item 4.
+name: oss-lmdb-load
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db && lmdbdrv /lm/db default put k0 v0 && i=1; while [ $i -le 250 ]; do echo k$i; echo v$i; i=$((i+1)); done > in.txt
+workload: mdb_load -T -f in.txt /lm/db && echo LOADED
+recover:  lmdbdrv /lm/db default check; true
+acks:
+  loaded: 'LOADED'
+rules:
+  - name: the database opens and every record reads
+    check: lmdbdrv /lm/db default check
+  - name: an import is all or nothing
+    check: lmdbdrv /lm/db default count 1 251
+  - name: after the import tool exits 0, every record is there
+    after_ack: loaded
+    check: lmdbdrv /lm/db default count 251 251

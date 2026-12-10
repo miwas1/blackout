@@ -1,0 +1,28 @@
+# LMDB with MDB_NOMETASYNC: data is synced, then the meta page is written with no sync after it.
+# oss/README.md, LMDB item 3.
+name: oss-lmdb-nometasync
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db && lmdbdrv /lm/db default put k0 v0
+workload: lmdbdrv /lm/db nometasync put k1 v1 && lmdbdrv /lm/db nometasync put k2 v2
+recover:  lmdbdrv /lm/db default check; true
+acks:
+  committed-1: 'committed k1'
+  committed-2: 'committed k2'
+rules:
+  - name: the database opens and every record reads
+    check: lmdbdrv /lm/db default check
+  - name: a key committed earlier keeps its value
+    check: lmdbdrv /lm/db default is k0 v0
+  - name: the first committed key is there
+    after_ack: committed-1
+    check: lmdbdrv /lm/db default is k1 v1
+  - name: the last committed key is there
+    after_ack: committed-2
+    check: lmdbdrv /lm/db default is k2 v2

@@ -1,0 +1,29 @@
+# One commit with LMDB's default flags. LMDB writes its meta page through a descriptor opened
+# with O_DSYNC and calls no fsync after it. Blackout does not yet count such a write as a
+# sync (see "What Blackout needs first" in oss/README.md), so it is expected to report the
+# acknowledged commit as not durable. The real power cut for that finding is the test: if
+# the guest comes back with the key, the model is what needs changing.
+name: oss-lmdb-default-commit
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db && lmdbdrv /lm/db default put k0 v0
+workload: lmdbdrv /lm/db default put k1 v1
+recover:  lmdbdrv /lm/db default check; true
+acks:
+  committed: 'committed k1'
+rules:
+  - name: the database opens and every record reads
+    check: lmdbdrv /lm/db default check
+  - name: a key committed earlier keeps its value
+    check: lmdbdrv /lm/db default is k0 v0
+  - name: the new key is absent or complete
+    check: lmdbdrv /lm/db default oneof k1 - v1
+  - name: a key whose commit returned is there
+    after_ack: committed
+    check: lmdbdrv /lm/db default is k1 v1

@@ -1,0 +1,26 @@
+# LMDB's own backup tool, mdb_copy, on a database of 251 records.
+# oss/README.md, LMDB items 5, 6 and 8.
+name: oss-lmdb-copy
+disk_size: 64M
+mount: /lm
+files:
+  lmdbdrv:  ../../build/oss/lmdb/lmdbdrv
+  mdb_load: ../../build/oss/lmdb/mdb_load
+  mdb_copy: ../../build/oss/lmdb/mdb_copy
+  mdb_dump: ../../build/oss/lmdb/mdb_dump
+  mdb_stat: ../../build/oss/lmdb/mdb_stat
+setup:    mkdir -p /lm/db /lm/backup && lmdbdrv /lm/db default put k0 v0 && i=1; while [ $i -le 250 ]; do echo k$i; echo v$i; i=$((i+1)); done > in.txt && mdb_load -T -f in.txt /lm/db
+workload: mdb_copy /lm/db /lm/backup && echo COPIED
+recover:  lmdbdrv /lm/db default check; true
+acks:
+  copied: 'COPIED'
+rules:
+  - name: the database being copied is intact
+    check: lmdbdrv /lm/db default count 251 251
+  - name: a backup that exists can be read completely
+    check: lmdbdrv /lm/backup rdonly backup-ok 251
+  - name: after the backup tool exits 0, the backup holds every record
+    after_ack: copied
+    check: lmdbdrv /lm/backup rdonly count 251 251
+  - name: there is a complete backup, or the backup can be made now
+    check: lmdbdrv /lm/backup rdonly count 251 251 || mdb_copy /lm/db /lm/backup
