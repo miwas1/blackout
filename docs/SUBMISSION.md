@@ -20,7 +20,7 @@ Checked on 10 December 2026 against commit `68f86af`, which is what `main` on Gi
 | Tag the submitted commit | So the revision the judges read stays reachable | [Final checks](#final-checks) |
 | Decide on the uncommitted engine edits | They change `blackout/` and `target/`. If they are committed before the deadline, the numbers below have to be measured again | [Numbers quoted and where they come from](#numbers-quoted-and-where-they-come-from) |
 | Team and eligibility answers | Only the entrant can answer them | [Additional info](#step-3-additional-info) |
-| Commit `scripts/baseline.py` and run it on the submitted commit | The description has no before-and-after number until this is done. The script is untracked and its saved run used the uncommitted engine | [Baseline sentence, held back](#baseline-sentence-held-back) |
+| Run `scripts/baseline.py` on the submitted commit | The description has no before-and-after number until this is done. The script is committed now, but its saved run was made before the engine edits were committed in `ca4d4bf` | [Baseline sentence, held back](#baseline-sentence-held-back) |
 
 ## Step 1: Project overview
 
@@ -118,7 +118,7 @@ A tool that reports bugs has to be shown to report the right ones. All of this r
 - **Live cuts for the findings.** In the saved campaign, 22 live VM cuts confirmed 24 findings. The current `blackout confirm runs/<name>` also supports findings that require waiting for a periodic snapshot and then cutting after a later acknowledgment.
 - **A live cut after every call.** 330 live power cuts, one after each call of each scenario and again after waiting for the periodic snapshot. All 330 came back to a state Blackout's model allows for that cut. `python3 scripts/sweep.py --timer runs/<name>`
 - **Code we did not write.** One demo is a ledger on upstream SQLite. A separate harness drives FlashDB, Vim, Mosquitto, dnsmasq and dlt-daemon as workloads: 28 scenarios, with 67 of 68 rule-level predictions matching what Blackout reported. The one wrong prediction is kept and marked. `oss/run.sh`
-- **Host logic.** 70 unit tests of the parser, the write-log reader, the model and the report. They are Linux-only and labelled as such. `make test`
+- **Host logic.** 73 unit tests of the parser, the write-log reader, the model and the report. They are Linux-only and labelled as such. `make test`
 
 The tables are in [`docs/VALIDATION.md`](https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md) and are written by the scripts from saved runs. These results are about Blackout and the programs under test.
 
@@ -159,7 +159,6 @@ The tables are in [`docs/VALIDATION.md`](https://github.com/miwas1/blackout/blob
 
 ## What's next for Blackout
 
-- Mark a run incomplete when a program writes through a shared memory map, which the interposer cannot see.
 - Scenario keys for environment variables, data files and daemons.
 - Keep calls from several processes in order.
 - Source file and line in each finding.
@@ -168,7 +167,7 @@ The tables are in [`docs/VALIDATION.md`](https://github.com/miwas1/blackout/blob
 
 ## Scope and limits
 
-Coverage applies to the recorded workload, one Power-Safe data filesystem, and one writer at a time. The interposer traces libc file operations in dynamically linked programs. Memory-mapped writes, statically linked writers, concurrent writers, full disks and write errors are outside it. Only the x86_64 QEMU target has been run.
+Coverage applies to the recorded workload, one Power-Safe data filesystem, and one writer at a time. The interposer traces libc file operations in dynamically linked programs. Memory-mapped writes, statically linked writers, concurrent writers, full disks and write errors are outside it. A run that writes through a shared memory map on the filesystem under test is marked incomplete, so it cannot pass as clean. Only the x86_64 QEMU target has been run.
 
 ## Built during the hackathon
 
@@ -191,10 +190,11 @@ Step-by-step exercise: [Verify that a two-file update survives power loss on QNX
 
 This is the before-and-after number the description lacks. It is kept out of the block above
 because it does not yet meet the rule that every number comes from a run a command in the
-repository reproduces: `scripts/baseline.py` is untracked, and its saved run
-(`runs/baseline/baseline-results.json`) used the uncommitted engine edits.
+repository reproduces: `scripts/baseline.py` is committed now, but its saved run
+(`runs/baseline/baseline-results.json`) was made on 10 December, before the engine edits were
+committed in `ca4d4bf`.
 
-Once the script is committed and has been run on the submitted commit, check the counts
+Once the script has been run on the submitted commit, check the counts
 against the new `baseline-results.json` and paste this as the last sentence of the second
 paragraph of "Who it is for":
 
@@ -345,7 +345,7 @@ Every figure in the text above, with its source. If any commit after `68f86af` t
 | 22 live cuts confirming 24 findings before staged confirmation | same table | same |
 | 330 of 330 sweep cuts inside the model | [VALIDATION.md](VALIDATION.md), sweep table | `python3 scripts/sweep.py --timer runs/<name> ...` |
 | 28 open-source scenarios, 67 of 68 predictions | [oss/RESULTS.md](../oss/RESULTS.md), results table | `oss/run.sh flashdb vim mosquitto dnsmasq dlt-daemon` |
-| 70 unit tests | `make test` on a clean copy of `68f86af` | `make test` |
+| 73 unit tests | `make test` on 11 December 2026, on `ca4d4bf` plus document-only commits | `make test` |
 | Video length and timestamps | `runs/submission/blackout-demo.mp4`, slide changes at 8, 20, 31, 46, 62, 76, 89 and 103 seconds | `ffprobe runs/submission/blackout-demo.mp4` |
 | First commit 9 December 2026 | repository history | `git log --reverse --format=%ad --date=short` |
 | Gateway demo: 8 calls, 7 distinct disks | `runs/gateway-config-update/results.json`, and the output quoted in the README | `./bin/blackout run demos/config/update-buggy.yml --confirm` |
