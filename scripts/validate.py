@@ -48,6 +48,10 @@ def actual(name):
     }
 
 
+def _count(n, noun):
+    return "%d %s%s" % (n, noun, "" if n == 1 else "s")
+
+
 CLASS_ORDER = ["own-sync gap", "acknowledged but not durable", "timer gap", "retry failed",
                "broken before the workload"]
 
@@ -55,19 +59,25 @@ CLASS_ORDER = ["own-sync gap", "acknowledged but not durable", "timer gap", "ret
 def markdown_table(names, expected):
     lines = ["| Scenario | Calls | Disk states (distinct) | Reachable pairs | Findings | Real power cuts | As predicted |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
+    total = {"findings": 0, "real_cuts": 0, "confirmed": 0}
     for name in names:
         got, want = actual(name), expected[name]
         if got is None:
             lines.append("| `%s` | not run | | | | | no |" % name)
             continue
         found = ", ".join("%d %s" % (got["findings"][c], c) for c in CLASS_ORDER if c in got["findings"])
-        cuts = "%d run, %d finding(s) confirmed" % (got["real_cuts"], got["confirmed"]) \
+        cuts = "%d run, %s confirmed" % (got["real_cuts"], _count(got["confirmed"], "finding")) \
             if got["real_cuts"] else ""
+        total["findings"] += sum(got["findings"].values())
+        total["real_cuts"] += got["real_cuts"]
+        total["confirmed"] += got["confirmed"]
         same = all(want[key] == got[key] for key in ("exit", "findings", "real_cuts", "confirmed")) \
             and not got["not_analysed"]
         lines.append("| `%s` | %d | %d (%d) | %d | %s | %s | %s |" % (
             name, got["calls"], got["states"], got["distinct"], got["pairs"],
             found or "none", cuts, "yes" if same else "**no**"))
+    lines.append("| **Total** | | | | **%s** | **%d run, %s confirmed** | |" % (
+        _count(total["findings"], "finding"), total["real_cuts"], _count(total["confirmed"], "finding")))
     return "\n".join(lines)
 
 
