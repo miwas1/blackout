@@ -5,7 +5,7 @@
 # which git ignores. Four of the six come from QNX's own ports catalogue
 # (https://github.com/qnx-ports/build-files), so they are known to build for QNX SDP 8.0.
 #
-#   oss/fetch.sh            fetch all six
+#   oss/fetch.sh            fetch all six, and the port build recipes
 #   oss/fetch.sh lmdb vim   fetch only these
 #
 # Each project is fetched as one commit (no history) and the script fails if the commit that
@@ -21,6 +21,7 @@ dnsmasq     https://github.com/qnx-ports/dnsmasq.git        54dc09186eda564ad532
 vim         https://github.com/vim/vim.git                  f209dcd3defb95bae21b2740910e6aa7bb940531   Vim~9.1.1198,~the~version~the~QNX~port~builds
 lmdb        https://github.com/LMDB/lmdb.git                028f61b6832032174f893484719ed4848d8d60db   LMDB~0.9.36
 flashdb     https://github.com/armink/FlashDB.git           65a87640bf816effc84ca161f5254878677232b8   FlashDB~2.2.0
+build-files https://github.com/qnx-ports/build-files.git   788a1aaf72d07ca65610f0aa5ebd4bdb22f0c6fc   QNX~ports~catalogue~build~recipes
 "
 
 want="$*"
