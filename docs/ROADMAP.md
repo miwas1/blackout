@@ -1,6 +1,7 @@
 # Blackout: plan for the gaps and the missing features
 
-Written 10 December 2026. Feature freeze is noon on 14 December; submission closes on the 15th.
+Written 10 December 2026, and updated the same day when items 1 to 4 were done. Feature
+freeze is noon on 14 December; submission closes on the 15th.
 
 This plan has two sources:
 
@@ -22,14 +23,18 @@ The engine in the working tree carries uncommitted edits from other tools: `retr
 `recovery-cut`, `gate`, `doctor`, acknowledgment ids and more. Every run since 9 December
 used that tree, and every fix below changes the same files.
 
-**Decision needed from the owner.** Recommended: commit those edits as the baseline, after
-`scripts/validate.sh` and `oss/run.sh` are run once more on the tree as it stands, since both
-validation campaigns and the open-source runs passed on it. From then on one session at a
-time changes `blackout/` and `target/`.
+**Decided, 10 December.** The owner chose the working tree. Its edits were committed as the
+baseline after `scripts/validate.sh` passed on them, 15 of 15, and every fix below was built
+on that. The rule stays: one session at a time changes `blackout/` and `target/`.
 
 ## Part 1. Fix before the freeze
 
 These are the gaps the runs exposed. They are small, and each already has its failing case.
+
+**Status, 10 December.** Items 1 to 4 are done and accepted on QNX. Afterwards the whole
+validation was repeated: `scripts/validate.sh` gave 15 of 15 with the same numbers as
+before, `scripts/sweep.py --timer` gave 330 of 330 real power cuts back in a state the model
+allows, and `oss/run.sh` gave 67 of 68 predictions on 28 scenarios. Items 5 and 6 are open.
 
 ### 1. A check that never returns ends the whole run
 
@@ -43,7 +48,10 @@ These are the gaps the runs exposed. They are small, and each already has its fa
 - **Where:** `target/blackout-helper.c`, `_recover_script` and `_parse_recovery_outcome` in
   `blackout/pipeline.py`, `blackout/scenario.py`.
 - **Done when:** the rollover scenario completes with the driver's own 20-second limit removed.
-- **Size:** half a day.
+- **Done.** The scenario sets `timeout: 20`, the driver's limit is gone, and the run completes
+  with its findings confirmed. One difference from the plan: a recovery that runs out of time
+  fails every rule with "the recovery command did not finish", in place of a built-in rule.
+  A guest that does not come up is also tried once more.
 
 ### 2. One call counted twice, and calls not wrapped at all
 
@@ -56,7 +64,8 @@ These are the gaps the runs exposed. They are small, and each already has its fa
 - **Where:** `target/libblackout.c`.
 - **Done when:** dnsmasq's dump-file scenario records one call for the creation and its real
   cut is made; a new dlt-daemon rotation scenario shows the deletions as calls.
-- **Size:** half a day.
+- **Done.** The dump-file scenario has 5 calls where it had 6, and its cut is confirmed. The
+  rotation scenario records each `remove` as a call and its 3 findings are confirmed.
 
 ### 3. A "done" that is the exit status cannot be confirmed by a real cut
 
@@ -66,21 +75,22 @@ These are the gaps the runs exposed. They are small, and each already has its fa
 - **Fix:** when the cut point is after the last call, do not hold the program. Let the
   workload finish, and kill the guest the moment it returns. Hold a program only in front of
   a later call, never at exit.
-- **Where:** `maybe_cut` and `bo_exit` in `target/libblackout.c`, `live_cut` in
+- **Where:** `maybe_cut` in `target/libblackout.c` (`bo_exit` is removed), `_stop_for_cut` in
   `blackout/pipeline.py`.
 - **Done when:** those 8 findings come back as confirmed or as contradicted, with none left
   in the "acknowledgment not reached" column.
-- **Size:** half a day.
+- **Done.** All 8 are confirmed and the column is 0.
 
 ### 4. One mistake is reported as many findings
 
 - **Seen:** FlashDB's interrupted first start is one mistake and 37 findings.
 - **Fix:** group findings that break the same rule with the same message. The summary and the
   report show one problem with its cut points underneath; `results.json` keeps every finding
-  and gains a `groups` list, so nothing that reads it today breaks.
+  and gains a `problems` list, so nothing that reads it today breaks.
 - **Where:** `blackout/explain.py`, `blackout/report.py`, `print_summary` in `blackout/cli.py`.
 - **Done when:** that scenario's summary names the mistake once instead of 37 times.
-- **Size:** half a day.
+- **Done.** The summary says "3 distinct problems behind the 37 findings", one per default
+  key that is missing. The count of findings itself is unchanged.
 
 ### 5. Writes through a memory map pass silently
 
@@ -105,18 +115,18 @@ These are the gaps the runs exposed. They are small, and each already has its fa
 - **Done when:** the Mosquitto scenarios run with no `LD_LIBRARY_PATH` in any command.
 - **Size:** half a day.
 
-**Order and budget.** Items 1 to 4 first: about two days. Items 5 and 6 if time remains.
-Every engine change makes the published numbers stale, so the last half day before the freeze
-is for running `scripts/validate.sh`, a sweep and `oss/run.sh` again. The video and the
-Devpost text need about a day and a half of the same four days. If something has to give, it
-is items 5 and 6, not the re-validation.
+**Order and budget.** Items 1 to 4 came first and are done. Items 5 and 6 if time remains.
+Every engine change makes the published numbers stale, so doing either means running
+`scripts/validate.sh`, a sweep and `oss/run.sh` once more. The video and the Devpost text
+need about a day and a half of the days that are left.
+If something has to give, it is items 5 and 6, not the re-validation.
 
 ## Part 2. Next, after the submission
 
 | # | Feature | Why | How | Accepted when |
 | --- | --- | --- | --- | --- |
 | 7 | Calls from several processes kept in order | The lock covers one process. A daemon and a helper writing at once could interleave a call, its snapshot and its marker. | A lock file taken with `fcntl` around call, snapshot and marker. | Two writers started together give the same trace on ten runs. |
-| 8 | Daemons as scenario keys | Nine of the 27 open-source scenarios start a daemon from a hand-written shell script. | Keys `daemon:`, `ready:` and `stop:`; the engine starts it, waits, runs the clients, stops it. | The Mosquitto and dnsmasq scenarios lose their start-up scripts. |
+| 8 | Daemons as scenario keys | Ten of the 28 open-source scenarios start a daemon from a hand-written shell script. | Keys `daemon:`, `ready:` and `stop:`; the engine starts it, waits, runs the clients, stops it. | The Mosquitto and dnsmasq scenarios lose their start-up scripts. |
 | 9 | A write on an `O_SYNC` or `O_DSYNC` descriptor counted as a sync | LMDB's default commit relies on one. Without this Blackout would flag every such commit. | First a gate experiment on the guest, kept in `NOTES/gates.md`. If it holds, the interposer flags those writes as the program's own sync. | A small program that commits through `O_DSYNC` gets no acknowledgment finding, and its real cut agrees. |
 | 10 | Source lines in findings | "Call 14: rename" makes the reader find the code. | Record the caller's address in each traced call and resolve it on the host with the SDK's `addr2line`. | The Mosquitto report names `persist_write.c` and the line. |
 | 11 | Hints with no rules written | The open-source runs showed three habits behind almost every finding. All three are visible in one recorded run. | A pass over the trace: a file that existed is emptied and rewritten; "done" is printed with unsynced calls behind it; a sync of one file lands while another is half rewritten. | On dnsmasq, Vim and dlt-daemon the hints name the same places the findings did. |
