@@ -12,6 +12,8 @@
  *   fcheck lacks <file> <text>             no line of the file contains the text
  *   fcheck lines <file> <text> <n>         exactly n lines contain the text
  *   fcheck min-lines <file> <text> <n>     at least n lines contain the text
+ *   fcheck occurs <text> <n> <file>...     the text occurs at least n times in those files
+ *                                          together (binary files too; a missing file counts 0)
  */
 #include <fcntl.h>
 #include <stdio.h>
@@ -55,6 +57,18 @@ int main(int argc, char **argv)
         return 2;
     }
     const char *cmd = argv[1], *file = argv[2];
+
+    if (strcmp(cmd, "occurs") == 0 && argc >= 5) {
+        long want = atol(argv[3]), total = 0;
+        size_t tl = strlen(argv[2]);
+        for (int i = 4; i < argc; i++) {
+            long len = slurp(argv[i], a);
+            for (long at = 0; len >= (long)tl && at + (long)tl <= len; at++)
+                total += memcmp(a + at, argv[2], tl) == 0;
+        }
+        printf("%s: '%s' occurs %ld time(s); %ld expected\n", total >= want ? "OK" : "FAIL", argv[2], total, want);
+        return total >= want ? 0 : 1;
+    }
     int there = stat(file, &st) == 0;
 
     if (strcmp(cmd, "exists") == 0 || strcmp(cmd, "absent") == 0 || strcmp(cmd, "nonempty") == 0) {
