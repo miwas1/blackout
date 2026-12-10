@@ -1,0 +1,24 @@
+# A QoS 2 message queued for an offline client with a persistent session.
+# oss/README.md, Mosquitto items 2, 3 and 4.
+name: oss-mosquitto-session
+disk_size: 64M
+mount: /mq
+files:
+  mosquitto:         ../../build/oss/stage/x86_64/usr/local/sbin/mosquitto
+  mosquitto_pub:     ../../build/oss/stage/x86_64/usr/local/bin/mosquitto_pub
+  mosquitto_sub:     ../../build/oss/stage/x86_64/usr/local/bin/mosquitto_sub
+  libmosquitto.so.1: ../../build/oss/stage/x86_64/usr/local/lib/libmosquitto.so.2.0.15
+  persist.conf:      persist.conf
+  broker-check.sh:   broker-check.sh
+  session-queue.sh:  session-queue.sh
+setup:    true
+workload: sh /data/blackout/bin/session-queue.sh
+recover:  true
+acks:
+  queued:  'BLK-QUEUED'
+rules:
+  - name: the broker starts
+    check: sh /data/blackout/bin/broker-check.sh starts
+  - name: an acknowledged message for an offline session is delivered after restart
+    after_ack: queued
+    check: sh /data/blackout/bin/broker-check.sh session s1 'jobs/#' job1

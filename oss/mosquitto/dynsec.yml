@@ -1,0 +1,26 @@
+# The dynamic-security plugin saving its configuration after one mosquitto_ctrl command.
+# oss/README.md, Mosquitto items 9 and 10.
+name: oss-mosquitto-dynsec
+disk_size: 64M
+mount: /mq
+files:
+  mosquitto:                    ../../build/oss/stage/x86_64/usr/local/sbin/mosquitto
+  mosquitto_ctrl:               ../../build/oss/stage/x86_64/usr/local/bin/mosquitto_ctrl
+  libmosquitto.so.1:            ../../build/oss/stage/x86_64/usr/local/lib/libmosquitto.so.2.0.15
+  mosquitto_dynamic_security.so: ../../build/oss/stage/x86_64/usr/local/lib/mosquitto_dynamic_security.so
+  dynsec.conf:                  dynsec.conf
+  dynsec-create.sh:             dynsec-create.sh
+  fcheck:                       ../../build/oss/tools/fcheck
+setup:    LD_LIBRARY_PATH=/data/blackout/bin mosquitto_ctrl dynsec init /mq/dynsec.json admin adminpw
+workload: sh /data/blackout/bin/dynsec-create.sh
+recover:  true
+acks:
+  created: 'BLK-CREATED'
+rules:
+  - name: the access-control file is not empty
+    check: fcheck nonempty /mq/dynsec.json
+  - name: the admin client is still defined
+    check: fcheck has /mq/dynsec.json admin
+  - name: the client just created is in the file
+    after_ack: created
+    check: fcheck has /mq/dynsec.json sensor1

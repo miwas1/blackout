@@ -1,0 +1,21 @@
+# mosquitto_passwd adding a user to an existing password file. No broker is involved.
+# oss/README.md, Mosquitto items 6, 7 and 8.
+name: oss-mosquitto-passwd
+disk_size: 64M
+mount: /mq
+files:
+  mosquitto_passwd: ../../build/oss/stage/x86_64/usr/local/bin/mosquitto_passwd
+  fcheck:           ../../build/oss/tools/fcheck
+setup:    mosquitto_passwd -b -c /mq/pw alice a1 && mosquitto_passwd -b /mq/pw bob b1
+workload: mosquitto_passwd -b /mq/pw carol c1 && echo BLK-ADDED
+recover:  true
+acks:
+  added: 'BLK-ADDED'
+rules:
+  - name: every user who was in the file is still in it
+    check: fcheck has /mq/pw alice: && fcheck has /mq/pw bob:
+  - name: the user just added is in the file
+    after_ack: added
+    check: fcheck has /mq/pw carol:
+  - name: no stray copy of the password file is left
+    check: fcheck absent /mq/pw.tmp

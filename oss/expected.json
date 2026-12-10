@@ -430,5 +430,85 @@
     "basis": "run"
    }
   }
+ },
+ "oss-mosquitto-passwd": {
+  "project": "Mosquitto",
+  "rules": {
+   "every user who was in the file is still in it": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 6,
+    "basis": "code"
+   },
+   "the user just added is in the file": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 7,
+    "basis": "code"
+   },
+   "no stray copy of the password file is left": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 8,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-mosquitto-dynsec": {
+  "project": "Mosquitto",
+  "rules": {
+   "the access-control file is not empty": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 9,
+    "basis": "code"
+   },
+   "the admin client is still defined": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 9,
+    "basis": "code"
+   },
+   "the client just created is in the file": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 10,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-mosquitto-retained": {
+  "project": "Mosquitto",
+  "rules": {
+   "the broker starts": {
+    "expect": "clean"
+   },
+   "an acknowledged retained message is delivered after restart": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 1,
+    "basis": "code"
+   },
+   "the state at a clean shutdown is there after restart": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 5,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-mosquitto-session": {
+  "project": "Mosquitto",
+  "rules": {
+   "the broker starts": {
+    "expect": "clean"
+   },
+   "an acknowledged message for an offline session is delivered after restart": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 3,
+    "basis": "code"
+   }
+  }
  }
 }

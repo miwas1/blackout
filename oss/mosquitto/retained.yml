@@ -1,0 +1,27 @@
+# A retained QoS 1 publish, then a clean broker shutdown. oss/README.md, Mosquitto items 1 and 5.
+name: oss-mosquitto-retained
+disk_size: 64M
+mount: /mq
+files:
+  mosquitto:         ../../build/oss/stage/x86_64/usr/local/sbin/mosquitto
+  mosquitto_pub:     ../../build/oss/stage/x86_64/usr/local/bin/mosquitto_pub
+  mosquitto_sub:     ../../build/oss/stage/x86_64/usr/local/bin/mosquitto_sub
+  libmosquitto.so.1: ../../build/oss/stage/x86_64/usr/local/lib/libmosquitto.so.2.0.15
+  persist.conf:      persist.conf
+  broker-check.sh:   broker-check.sh
+  retain-publish.sh: retain-publish.sh
+setup:    true
+workload: sh /data/blackout/bin/retain-publish.sh
+recover:  true
+acks:
+  published: 'BLK-PUBLISHED'
+  stopped:   'BLK-STOPPED'
+rules:
+  - name: the broker starts
+    check: sh /data/blackout/bin/broker-check.sh starts
+  - name: an acknowledged retained message is delivered after restart
+    after_ack: published
+    check: sh /data/blackout/bin/broker-check.sh retained status/door open
+  - name: the state at a clean shutdown is there after restart
+    after_ack: stopped
+    check: sh /data/blackout/bin/broker-check.sh retained status/door open
