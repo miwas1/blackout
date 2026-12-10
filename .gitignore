@@ -12,7 +12,7 @@ output/
 # Licence files and keys
 *.lic
 *licen[cs]e*key*
-
+QNX-Developer-Tooling-Rubric.md
 # Blackout run output: write logs, rebuilt disk states, reports from local runs
 /runs/
 /work/

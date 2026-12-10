@@ -1,0 +1,24 @@
+# Only public documentation and the exact build inputs are needed by Amplify.
+/*
+!/amplify.jsonc
+!/site/
+/site/*
+!/site/public/
+!/site/build.mjs
+!/docs/
+/docs/*
+!/docs/demo-report/
+!/docs/img/
+/docs/img/*
+!/docs/img/report.png
+!/demos/
+/demos/*
+!/demos/config/
+/demos/config/*
+!/demos/config/update-buggy.yml
+!/demos/tqueue/
+/demos/tqueue/*
+!/demos/tqueue/accept-fixed.yml
+!/demos/meterd/
+/demos/meterd/*
+!/demos/meterd/recharge-fixed.yml

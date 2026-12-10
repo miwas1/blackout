@@ -1,15 +1,15 @@
 # QNX Global Hackathon: what the official pages say
 
-Read on 9 Dec 2026 from the three Devpost pages and the documents they point to. Where a page
-was served from a cache the copy date is given; the official rules can be amended by posting,
-so re-read the live rules page before submitting.
+Rechecked on 10 December 2026 against the official rules and all four organizer updates.
+Use the submission draft for the Devpost fields and the status table below for final checks.
+[Submission draft](SUBMISSION.md) · [Devpost updates](https://qnx.devpost.com/updates)
 
 | Page | URL | Copy dated |
 | --- | --- | --- |
-| Overview | https://qnx.devpost.com/ | 9 Dec 2026 |
-| Rules | https://qnx.devpost.com/rules | 23 Nov 2026 |
-| Resources | https://qnx.devpost.com/resources | 10 Nov 2026 |
-| QNX Development License Agreement (Non-Commercial) v7 | http://www.qnx.com/download/feature.html?programid=51624 | 7 Dec 2026 (excerpts only, not the whole PDF) |
+| Overview | https://qnx.devpost.com/ | 10 Dec 2026 |
+| Rules | https://qnx.devpost.com/rules | 10 Dec 2026 |
+| Resources | https://qnx.devpost.com/resources | 10 Dec 2026 |
+| QNX Development License Agreement (Non-Commercial) v7 | https://www.qnx.com/download/feature.html?programid=51624 | 10 Dec 2026 |
 
 ## Dates
 
@@ -26,8 +26,11 @@ otherwise supports software targeting QNX 8.0". Blackout is the second kind.
 Category 4, **Developer Tooling & Host Tools**: "tools that make building for QNX easier, on
 the host or on the target."
 
-The project must be newly created between 2 Nov and 15 Dec 2026. Third-party code must be
-used within its licence, and the submission must build on it rather than repackage it.
+New projects must be created during the submission period. Existing projects qualify with
+a significant update during that period and an explanation of the work. Blackout's first
+local commit is dated 9 December 2026. Third-party components remain subject to their
+licences. The port-specific repository and upstream linking fields apply to entries in
+Open-Source Contribution & Ports.
 
 ## What must be submitted
 
@@ -46,6 +49,8 @@ used within its licence, and the submission must build on it rather than repacka
    output, or demonstration" so reviewers can verify the QNX connection. For host tools the
    rules accept "output or functionality specifically intended to build, analyze, test,
    deploy, debug, or manage software for QNX 8.0". `docs/QNX_USAGE.md` is our answer to this.
+7. English submission materials. For a team entry, confirm all teammates accepted their
+   invitations and the submitting representative has authority to enter for the team.
 
 ## Judging
 
@@ -118,25 +123,24 @@ brief's rule against such comparisons stands regardless, as the stricter positio
 
 ## Where the submission stands
 
-Checked against "What must be submitted" above. Status on 9 December 2026.
+Checked against the organizer updates and rules on 10 December 2026.
 
 | Requirement | Status |
 | --- | --- |
-| Public repository on GitHub, GitLab or Bitbucket | Not yet. The repository is local only. |
-| Open-source licence the host detects | Ready: `LICENSE` is the unmodified Apache-2.0 text. |
-| Shows it genuinely builds for or runs on QNX 8.0 | Ready: target code built with `qcc`, every verdict from real QNX guests, real power cuts. See `README.md`. |
-| Build and run instructions naming QNX version, target and toolchain | Ready: top of `README.md` and its quick start. |
-| Evidence of QNX use, by file and function | Ready: `docs/QNX_USAGE.md`. |
-| Text description | Not written. |
-| Demo video, under three minutes, public on YouTube | Not made. No music, no third-party logos. |
-| Category chosen on the form | Developer Tooling & Host Tools. |
+| Public code and detectable licence | The unauthenticated GitHub API returned a public, non-fork repository and recognized Apache-2.0. Publish the current revision before submission. [GitHub repository](https://github.com/miwas1/blackout) |
+| QNX 8.0 build and run instructions | The quick start lists QNX SDP, the x86_64 QEMU target, and the `qcc` toolchain. [README](../README.md#quick-start) |
+| Working QNX evidence | QNX builds, fresh guest boots, live cuts, and application checks have reproducible commands and a file-by-file evidence map. [Validation](VALIDATION.md) · [QNX usage](QNX_USAGE.md) |
+| English project description | Prepared in the submission draft with links to the QNX-specific mechanisms and output. [Submission draft](SUBMISSION.md) |
+| Demo video under three minutes | Local English demo at `runs/submission/blackout-demo.mp4`. Upload to YouTube with **Public** visibility, verify playback while signed out, and enter the URL in Devpost. |
+| Category and team | Select Developer Tooling & Host Tools on Devpost. Check accepted invitations and representation in Manage Team if entering as a team. |
 
 Bonus prizes:
 
 - **Best use of QNX-specific Technologies** needs no separate entry. What we would point to:
   the Power-Safe snapshot model, the snapshot hold devctl (tracked by the interposer and used
   as a fix in the second demo), and `LD_PRELOAD` interposition on a QNX process.
-- **Best Codelab / Tutorial** needs a tutorial URL on the form. Not written.
+- **Best Codelab / Tutorial** needs a public tutorial URL on the form. The QNX 8.0
+  snapshot-hold codelab is ready to publish with this revision. [Codelab](CODELAB.md)
 
 ## Open question for the owner
 

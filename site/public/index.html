@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn how to set up Blackout, test power-loss recovery on QNX 8.0, replay failures, and catch durability regressions in CI.">
+  <meta name="theme-color" content="#fcfaf6">
+  <title>Blackout Documentation | Power-loss testing for QNX</title>
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to documentation</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#overview" class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Blackout<span class="brand-docs">Docs</span></span></a>
+      <button class="search-trigger" type="button" id="open-search" hidden><span class="search-icon" aria-hidden="true"></span><span>Search docs</span><kbd>/</kbd></button>
+      <div class="header-links">
+        <a href="https://github.com/miwas1/blackout">GitHub <span aria-hidden="true">↗</span></a>
+        <button class="menu-trigger" type="button" aria-expanded="false" aria-controls="guide-nav" hidden>Menu</button>
+      </div>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" id="guide-nav">
+      <nav aria-label="Guide">
+        <p class="nav-label">Get started</p>
+        <a href="#overview" aria-current="location">Overview</a>
+        <a href="#setup">Install and build</a>
+        <a href="#first-run">Run your first scenario</a>
+        <p class="nav-label">Use Blackout</p>
+        <a href="#scenarios">Write a scenario</a>
+        <a href="#rules">Write checks</a>
+        <a href="#reports">Read and share reports</a>
+        <a href="#power-cuts">Confirm and replay</a>
+        <a href="#recovery">Test retries and recovery</a>
+        <a href="#ci">Compare builds in CI</a>
+        <p class="nav-label">Reference</p>
+        <a href="#examples">Example workloads</a>
+        <a href="#commands">Command reference</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+        <a href="#model">How Blackout works</a>
+      </nav>
+      <a class="sidebar-report" href="reports/meter-buggy.html">Open a sample report <span aria-hidden="true">↗</span></a>
+    </aside>
+    <main id="content" tabindex="-1">
+      <section id="overview" aria-labelledby="overview-title" class="hero doc-section">
+        <p class="eyebrow">DOCUMENTATION <span></span> OVERVIEW</p>
+        <h1 id="overview-title">Power-loss testing<br class="hero-break"> for QNX applications<span>.</span></h1>
+        <p class="hero-lead">Find out what your application brings back after a sudden power cut. Record a workload, check what survives reboot, and replay the exact disk that broke a rule.</p>
+        <div class="hero-actions">
+          <a class="primary" href="#setup">Get started <span aria-hidden="true">↓</span></a>
+          <a class="secondary" href="reports/meter-compare.html">View a sample comparison <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="flow" aria-label="How a Blackout run works">
+          <div><span class="flow-symbol record-symbol" aria-hidden="true"></span><strong>Record</strong><small>Run your workload on QNX.</small></div>
+          <div><span class="flow-symbol rebuild-symbol" aria-hidden="true"></span><strong>Rebuild</strong><small>Recover on each candidate disk.</small></div>
+          <div><span class="flow-symbol replay-symbol" aria-hidden="true"></span><strong>Verify</strong><small>Check your rules and replay failures.</small></div>
+        </div>
+        <p class="hero-note">Blackout runs on your Linux development machine or a local CI runner. Its helper runs inside a temporary QNX guest. Your application’s own recovery code handles repair.</p>
+      </section>
+
+      <section id="setup" aria-labelledby="setup-title" class="doc-section">
+        <p class="eyebrow">GET STARTED</p>
+        <h2 id="setup-title">Install and build</h2>
+        <p>Clone the repository to use the CLI. Build the guest image and target binaries with your own QNX SDK. Run host commands from the repository root.</p>
+        <div class="facts">
+          <div><span>Host</span><strong>Linux, Python 3, Make</strong></div>
+          <div><span>Guest</span><strong>QNX SDP 8.0 · x86_64</strong></div>
+          <div><span>Toolchain</span><strong>qcc 12.2.0 · QEMU</strong></div>
+        </div>
+        <h3 id="host-tools">Install the host tools and SDK</h3>
+        <p>On Debian or Ubuntu, install the host tools below. QEMU must support the <code>blklogwrites</code> driver. KVM accelerates guest boots when it is available.</p>
+        <div class="code-block" data-language="Shell"><pre><code>sudo apt-get update
+sudo apt-get install -y git python3 make openssh-client qemu-system-x86 qemu-utils
+git clone https://github.com/miwas1/blackout.git
+cd blackout</code></pre></div>
+        <p>Install QNX SDP 8.0 through QNX Software Center. With the SDK at <code>~/qnx800</code>, run the commands below. Set <code>QNX_BASE</code> first if your SDK is elsewhere. [<a href="https://qnx.software/en/developers/get-started/qnx-everywhere">QNX Everywhere</a>]</p>
+        <div class="code-block" data-language="Shell"><pre><code>source "${QNX_BASE:-$HOME/qnx800}/qnxsdp-env.sh"
+./scripts/build-guest.sh
+make
+./bin/blackout doctor</code></pre></div>
+        <p>The guest build calls <code>mkqnximage</code> and creates a local SSH key under <code>guest/</code>. The Makefile uses <code>qcc -Vgcc_ntox86_64</code> to build the helper, interposer, and demos into <code>build/qnx-x86_64/</code>. The doctor checks those paths along with SDK and QEMU availability.</p>
+        <aside class="callout"><strong>Using KVM</strong><p>If <code>/dev/kvm</code> is present but your user lacks access, follow your distribution’s KVM group setup and sign in again. Blackout can also boot via CPU emulation. Use <code>-j 1</code> if your host struggles to run multiple guests.</p></aside>
+      </section>
+
+      <section id="first-run" aria-labelledby="first-run-title" class="doc-section">
+        <h2 id="first-run-title">Run your first scenario</h2>
+        <p>The gateway example changes a network file and a credentials file together. After reboot, both files must agree on the configuration version. The buggy build updates the files independently, which creates a window where the recovered versions can differ.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout run demos/config/update-buggy.yml --confirm --out runs/guide-config-buggy
+./bin/blackout run demos/config/update-fixed.yml --out runs/guide-config-fixed
+./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>Run these as separate commands. The buggy run returns <code>1</code> because it finds broken rules. The fixed run should return <code>0</code>. Open <code>runs/guide-config-buggy/report.html</code> or the path printed next to <strong>Report</strong>.</p>
+        <div class="code-block output" data-language="Fixed run · recorded output excerpt"><pre><code>Blackout  gateway-config-update-fixed
+  No findings. Every rule holds on every disk a power cut can leave in this run.
+  5 calls, 2 distinct disk states, 1 acknowledgment</code></pre></div>
+        <p>When you omit <code>--out</code>, the first run goes to <code>runs/&lt;scenario-name&gt;/</code> and repeated runs use a new directory. A path passed to <code>--out</code> must be empty or new. Use a new path when repeating this walkthrough.</p>
+      </section>
+
+      <section id="scenarios" aria-labelledby="scenarios-title" class="doc-section">
+        <p class="eyebrow">USE BLACKOUT</p>
+        <h2 id="scenarios-title">Write a scenario</h2>
+        <p>Choose a repeatable operation. Give the guest the application's QNX executables, a way to seed its data, the action to record, and commands that verify the recovered state.</p>
+        <div class="code-block" data-language="demos/config/update-buggy.yml"><pre><code>name: gateway-config-update
+disk_size: 64M
+mount: /cfg
+files:
+  cfgupd: ../../build/qnx-x86_64/cfgupd-buggy
+  cfgcheck: ../../build/qnx-x86_64/cfgcheck
+setup: cfgupd init
+workload: cfgupd apply 2
+recover: cfgupd recover
+acks:
+  applied: 'CONFIG APPLIED'
+rules:
+  - name: network and credentials are the same version
+    check: cfgcheck consistent
+  - name: an acknowledged configuration survives
+    after_ack: applied
+    check: cfgcheck version-at-least 2</code></pre></div>
+        <p>Keep the snippet under <code>demos/config/</code> to use these relative paths. For your own app, replace the commands and change the mount to its data directory. Blackout copies <code>files</code> into the guest and adds that directory to <code>PATH</code>. The left side is the guest filename. The right side is resolved from the scenario file's directory.</p>
+        <h3 id="scenario-fields">Scenario fields</h3>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Field</th><th scope="col">Purpose</th></tr></thead><tbody>
+          <tr><th scope="row"><code>name</code></th><td>Required. Identifies the run and its default output directory.</td></tr>
+          <tr><th scope="row"><code>workload</code></th><td>Required. Guest shell command run under the interposer.</td></tr>
+          <tr><th scope="row"><code>rules</code></th><td>Required. List of checks. Each has a unique <code>name</code> and a <code>check</code> command. <code>after_ack</code> is optional.</td></tr>
+          <tr><th scope="row"><code>mount</code> / <code>disk_size</code></th><td>Guest mount point and disk size. Defaults are <code>/blackout</code> and <code>64M</code>. The mount is an absolute path. The minimum size is <code>8M</code>.</td></tr>
+          <tr><th scope="row"><code>files</code></th><td>Maps guest filenames to local executables and fixtures. Build or prepare these before running.</td></tr>
+          <tr><th scope="row"><code>setup</code> / <code>recover</code></th><td><code>setup</code> seeds the freshly formatted disk before recording. <code>recover</code> runs at boot on each recovered disk before checks.</td></tr>
+          <tr><th scope="row"><code>acks</code></th><td>Named Python regular expressions matched against the workload’s output. A rule can refer to a name through <code>after_ack</code>.</td></tr>
+          <tr><th scope="row"><code>timeout</code></th><td>Seconds allowed for recovery and each check. Defaults to <code>60</code>. Accepts <code>1</code> through <code>3600</code>.</td></tr>
+          <tr><th scope="row"><code>retry</code> / <code>retry_rules</code> / <code>retry_statuses</code></th><td>Optional request replay and checks after a second boot. By default the retry command must exit <code>0</code>.</td></tr>
+        </tbody></table></div>
+        <p>The reader supports a subset of YAML. Use simple scalars, indented mappings, and block lists as shown in the examples. For a longer shell workflow, stage a script in <code>files</code> and call it from the scenario.</p>
+      </section>
+
+      <section id="rules" aria-labelledby="rules-title" class="doc-section">
+        <h2 id="rules-title">Write checks that explain the failure</h2>
+        <p>A check runs on the recovered QNX guest. Exit <code>0</code> when the rule holds and <code>1</code> when it fails. Print an explanation with the values you expected and observed. The gateway checker uses this pattern when the two versions disagree.</p>
+        <div class="code-block" data-language="C · excerpt from cfgcheck.c"><pre><code>if (net != cred) {
+    printf("FAIL: network.conf is version %d but credentials.conf is version %d\n",
+           net, cred);
+    return 1;
+}</code></pre></div>
+        <p>Compile a checker for the same QNX target as the workload. The command below builds the complete gateway checker from the repository. The Makefile also builds it as part of <code>make</code>.</p>
+        <div class="code-block" data-language="Shell"><pre><code>qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 \
+  -o build/qnx-x86_64/cfgcheck demos/config/cfgcheck.c</code></pre></div>
+        <h3 id="acknowledgments">Check what the app promised</h3>
+        <p>Use plain rules for invariants such as “both files have the same version.” Use <code>after_ack</code> for promises such as “once the client sees success, the new version survives.” Make the acknowledgment observable in workload output at the point the client would see it. A missing required acknowledgment leaves incomplete evidence.</p>
+        <p>For a stream of operations, name the captured group <code>id</code>. Blackout binds the rule once per distinct observed ID and passes it to the check as <code>BLACKOUT_ACK_ID</code>. The first acknowledgment for an ID establishes its obligation.</p>
+        <div class="code-block" data-language="YAML · telemetry rules excerpt"><pre><code>acks:
+  accepted: '(?m)^ACCEPTED id=(?P&lt;id&gt;[0-9]+) '
+rules:
+  - name: accepted reading survives exactly once
+    after_ack: accepted
+    check: tqcheck has "$BLACKOUT_ACK_ID"</code></pre></div>
+        <p>The telemetry checker reads the queue the way its uploader would. It verifies the ID exists in the visible queue and that the queued sequence has no duplicates or missing positions. Use that approach for acknowledgments in queues, ledgers, and log ingestion.</p>
+      </section>
+
+      <section id="reports" aria-labelledby="reports-title" class="doc-section">
+        <h2 id="reports-title">Read and share reports</h2>
+        <p>Start with the failed rule and its check output. Open the finding in the timeline to see which state was recovered, which calls can lead to it, and whether a live cut confirmed it. Call <code>0</code> is the disk before the workload.</p>
+        <figure class="report-preview">
+          <a href="reports/meter-buggy.html"><img src="assets/report.png" width="1180" height="1560" loading="lazy" alt="Blackout HTML report with a failed rule highlighted on the timeline and its recovered state shown below"></a>
+          <figcaption><span>Bundled offline report from the prepaid meter scenario</span><a href="reports/meter-buggy.html">Explore the report <span aria-hidden="true">↗</span></a></figcaption>
+        </figure>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Artifact</th><th scope="col">Use</th></tr></thead><tbody>
+          <tr><th scope="row"><code>report.html</code></th><td>Open in a browser, or share as a standalone HTML file. It includes check output, the timeline, and copyable replay commands.</td></tr>
+          <tr><th scope="row"><code>results.json</code></th><td>Read the recorded calls, acknowledgment events, rule verdicts, and live-cut evidence in scripts.</td></tr>
+          <tr><th scope="row"><code>junit.xml</code></th><td>Publish rule results through a CI test viewer.</td></tr>
+          <tr><th scope="row">Saved run directory</th><td>Keep it for replay. It contains rebuilt disks, saved application files, and recovery logs. The teammate replaying it needs their own QNX setup.</td></tr>
+        </tbody></table></div>
+        <p>Review logs and data before sharing a run. To regenerate the three reports from saved results on the host, use <code>./bin/blackout report runs/guide-config-buggy</code>.</p>
+      </section>
+
+      <section id="power-cuts" aria-labelledby="power-cuts-title" class="doc-section">
+        <h2 id="power-cuts-title">Confirm a finding and replay the disk</h2>
+        <p>The normal run reconstructs candidate disks. A live cut reruns the workload without forced snapshots and kills QEMU at the selected boundary. Some findings require a periodic snapshot at one point and a later cut, so a single live cut cannot confirm every finding.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout confirm runs/guide-config-buggy
+./bin/blackout cut runs/guide-config-buggy --after 7
+./bin/blackout replay runs/guide-config-buggy 7 -c 'cfgcheck consistent'</code></pre></div>
+        <p>In the bundled gateway scenario, call <code>7</code> is the sync associated with the mixed-version failure. In your own scenario, get the call number from the report. <code>cut --wait</code> pauses long enough for the periodic snapshot before the VM is killed.</p>
+        <p>Use <code>replay RUN STATE</code> for an interactive QNX shell on a copy of the saved disk, before the scenario's recovery ran. Use <code>-c</code> to execute a command on that disk and return to your host shell.</p>
+        <aside class="callout"><strong>When a rerun takes a different path</strong><p>An acknowledgment finding is confirmed only when the expected acknowledgment occurs before the live cut and the result agrees with the reconstructed outcome. Check the live output in the report if it lists a different acknowledgment or an unmatched result.</p></aside>
+      </section>
+
+      <section id="recovery" aria-labelledby="recovery-title" class="doc-section">
+        <h2 id="recovery-title">Test retries and interrupted recovery</h2>
+        <h3 id="retry">Retry the request after reboot</h3>
+        <p>To check that reissuing a request is safe, use <code>retry</code> and <code>retry_rules</code>. Blackout runs recovery, issues the retry, and cold-boots again to check what persisted. Configure accepted exit codes when the application has a separate status for an already-applied request. With captured operation IDs, provide explicit <code>retry_rules</code>.</p>
+        <div class="code-block" data-language="YAML · fixed meter excerpt"><pre><code>retry: meterd recharge --token 4417-0092-5530 --amount 50000
+retry_statuses:
+  - 0
+retry_rules:
+  - name: retry leaves balance matching used tokens
+    check: meterctl verify
+  - name: retry leaves exactly one credit after reboot
+    check: meterctl credited-once 60000 4417-0092-5530</code></pre></div>
+        <p>These two checks assert both a consistent ledger and an exact result. Together they catch a duplicate credit that would satisfy a check for a minimum balance.</p>
+        <h3 id="second-cut">Cut power during recovery</h3>
+        <p>First list recovery calls on a reconstructed workload disk. Then select one of those recovery calls for a second cut. Blackout saves the interrupted disk, boots another QNX guest, and checks the obligations from the original workload cut.</p>
+        <div class="code-block" data-language="Shell · fixed telemetry example"><pre><code>./bin/blackout run demos/tqueue/accept-fixed.yml --out runs/guide-telemetry
+./bin/blackout recovery-cut runs/guide-telemetry 2
+./bin/blackout recovery-cut runs/guide-telemetry 2 --after 1 --wait</code></pre></div>
+        <p>The first number selects the workload disk after call <code>2</code>. <code>--after 1</code> picks the first <em>recovery</em> call on that disk. When a later workload cut could reach the same disk, pass <code>--workload-cut T</code> to include promises made up to <code>T</code>. Replay the result with the trial ID printed by Blackout.</p>
+      </section>
+
+      <section id="ci" aria-labelledby="ci-title" class="doc-section">
+        <h2 id="ci-title">Compare builds in CI</h2>
+        <p>Use separate output directories for baseline and candidate. Keep the same scenario contract and stable operation IDs. The gate compares rule and operation identities across runs so changed call numbers alone leave the gate result unchanged.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed
+./bin/blackout gate runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>Use <code>run</code> to fail a job for any finding. Use <code>gate</code> to allow findings already present in the baseline and fail on new findings, a changed contract, or reduced evidence. Archive <code>report.html</code> and <code>junit.xml</code> with the job. For the QNX Everywhere setup, boot guests on a local machine and transfer those artifacts to the CI system.</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Exit code</th><th scope="col"><code>run</code></th><th scope="col"><code>gate</code></th></tr></thead><tbody>
+          <tr><th scope="row"><code>0</code></th><td>Complete, with no findings.</td><td>No new findings.</td></tr>
+          <tr><th scope="row"><code>1</code></th><td>One or more findings.</td><td>Regression.</td></tr>
+          <tr><th scope="row"><code>2</code></th><td>Scenario, setup, or guest error.</td><td>Incompatible scenario contract or command error.</td></tr>
+          <tr><th scope="row"><code>3</code></th><td>Incomplete evidence with no findings.</td><td>Incomplete or reduced evidence.</td></tr>
+          <tr><th scope="row"><code>130</code></th><td>Interrupted by the user.</td><td>Interrupted by the user.</td></tr>
+        </tbody></table></div>
+      </section>
+
+      <section id="examples" aria-labelledby="examples-title" class="doc-section">
+        <p class="eyebrow">REFERENCE</p>
+        <h2 id="examples-title">Example workloads</h2>
+        <p>Start with a scenario whose rule resembles your application’s data contract. Most demos have paired builds so you can compare known failures with a fix.</p>
+        <div class="example-grid">
+          <a href="examples/gateway-config.yml"><strong>Gateway configuration</strong><span>Verify that both files use the same version.</span><code>update-buggy.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="examples/telemetry.yml"><strong>Offline telemetry</strong><span>Find missing or duplicated readings by operation ID.</span><code>accept-fixed.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/appupdate"><strong>App updates</strong><span>Boot into a complete version after an interrupted install.</span><code>demos/appupdate/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/diaglog"><strong>Diagnostic logging</strong><span>Check event order across log rotation.</span><code>demos/diaglog/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/alarm"><strong>Alarm audit</strong><span>Verify that a saved acknowledgment has an audit entry.</span><code>demos/alarm/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="examples/meter-retry.yml"><strong>Prepaid recharge</strong><span>Verify that a retried payment applies exactly once.</span><code>recharge-fixed.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+        </div>
+        <h3 id="sqlite">Test an embedded database</h3>
+        <p>The optional SQLite ledger tests a transfer under different durability settings. Load the SDK environment before building it.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./demos/sqlite/fetch.sh
+make sqlite
+./bin/blackout run demos/sqlite/ledger-sync-extra.yml</code></pre></div>
+        <p>For file saves, time-series storage, MQTT persistence, lease files, and automotive logging, see the test harness for existing projects. It contains pinned versions, build instructions, and scenarios. <a href="https://github.com/miwas1/blackout/tree/main/oss">Open-source test harness</a></p>
+      </section>
+
+      <section id="commands" aria-labelledby="commands-title" class="doc-section">
+        <h2 id="commands-title">Command reference</h2>
+        <p>Run each command as <code>./bin/blackout …</code> from the repository root. <code>RUN</code> is a saved run directory, <code>STATE</code> is a workload call number or state identifier, and <code>K</code> is a call number.</p>
+        <div class="table-wrap command-table"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody>
+          <tr><th scope="row"><code>doctor [--json]</code></th><td>Check the SDK, compiler, QEMU, KVM, guest image, and target binaries. Add <code>--json</code> for structured output.</td></tr>
+          <tr><th scope="row"><code>run SCENARIO [-o DIR] [-j JOBS] [--confirm] [-v]</code></th><td>Record the workload and check it. Defaults to four parallel recovery guests. <code>--confirm</code> also attempts live cuts for reproducible findings.</td></tr>
+          <tr><th scope="row"><code>confirm RUN [-j JOBS] [-v]</code></th><td>Attempt live confirmation of findings in a saved run. Defaults to two concurrent cuts.</td></tr>
+          <tr><th scope="row"><code>cut RUN --after K [--wait]</code></th><td>Cut after a workload call. Use <code>0</code> before the first call or <code>--wait</code> to allow a timer snapshot first.</td></tr>
+          <tr><th scope="row"><code>replay RUN STATE [-c CMD]</code></th><td>Boot a saved disk. Accepts a call number, a state ID, or a recovery trial ID. Run a shell or execute <code>CMD</code>.</td></tr>
+          <tr><th scope="row"><code>recovery-cut RUN STATE [--after K] [--workload-cut T] [--wait]</code></th><td>List recovery calls for a workload state or cut after a selected recovery call. <code>--wait</code> requires <code>--after</code>.</td></tr>
+          <tr><th scope="row"><code>compare BASELINE CANDIDATE [-o FILE]</code></th><td>Generate a side-by-side HTML report.</td></tr>
+          <tr><th scope="row"><code>gate BASELINE CANDIDATE</code></th><td>Check for regressions or reduced evidence. <a href="#ci">See exit codes</a>.</td></tr>
+          <tr><th scope="row"><code>report RUN [-v]</code></th><td>Refresh HTML, JSON, and JUnit from saved evidence without booting a guest.</td></tr>
+          <tr><th scope="row"><code>--help</code> / <code>--version</code></th><td>Show CLI help or the version. Use a subcommand’s <code>--help</code> for its options.</td></tr>
+        </tbody></table></div>
+        <h3 id="environment">Local path overrides</h3>
+        <dl class="definitions">
+          <div><dt><code>QNX_BASE</code></dt><dd>SDK installation directory used by the guest image script and doctor. Defaults to <code>~/qnx800</code>.</dd></div>
+          <div><dt><code>QNX_TARGET</code></dt><dd>SDK target directory used to locate <code>mkqnx6fs</code>. Set by the SDK environment script.</dd></div>
+          <div><dt><code>BLACKOUT_GUEST</code></dt><dd>Alternate guest directory containing <code>base/output/</code> and <code>keys/</code>.</dd></div>
+          <div><dt><code>BLACKOUT_TARGET_BUILD</code></dt><dd>Alternate directory for the built helper and interposer.</dd></div>
+        </dl>
+      </section>
+
+      <section id="troubleshooting" aria-labelledby="troubleshooting-title" class="doc-section">
+        <h2 id="troubleshooting-title">Troubleshooting</h2>
+        <details><summary>Doctor reports that qcc, the guest image, or target binaries are missing</summary><p>Source the SDK environment in your current shell. Build the guest with <code>./scripts/build-guest.sh</code>, then run <code>make</code> from the root. If the SDK is installed elsewhere, export <code>QNX_BASE</code> before running the guest build and doctor.</p></details>
+        <details><summary>The QEMU driver check fails</summary><p>Use <code>qemu-system-x86_64 -drive format=help</code> and look for <code>blklogwrites</code>. Use a QEMU build that includes it. If QEMU reports guest startup errors, inspect <code>record/console.out</code> inside the run directory and try again with <code>-j 1</code>.</p></details>
+        <details><summary>Blackout cannot open a scenario file or its binaries</summary><p>Run the build first. Paths in <code>files</code> are relative to the YAML file. A reused <code>--out</code> path also fails if it contains files. Use a new directory to keep the earlier run available.</p></details>
+        <details><summary>The run is incomplete or an acknowledgment is missing</summary><p>Open the report and inspect the recorded workload output. Check that the workload exits successfully, prints and flushes the expected message, and matches the configured regex. For a missing snapshot or an unanalysed state, use the call or state named in the report to find the relevant trace or recovery output.</p></details>
+        <details><summary>A recovery or rule check times out</summary><p>Try the same recovery or check on a replay of the state named in the report. If the application genuinely needs more time, set <code>timeout</code> in the scenario. If the check hangs during a real reboot, treat the hang as part of the recovery behavior you need to investigate.</p></details>
+        <details><summary>The gate says the two runs are incompatible</summary><p>Compare the workload, target, mount, disk size, acknowledgment patterns, rule commands, and retry contract. Keep them consistent between runs and use stable request IDs. The application binaries can differ between baseline and candidate.</p></details>
+        <details><summary>A shared report opens, but replay cannot find the disk</summary><p>Copy the entire saved run directory and install the QNX guest locally. Update the run path in the replay command if you moved it. Running <code>blackout report</code> on the moved directory refreshes its links and replay commands.</p></details>
+      </section>
+
+      <section id="model" aria-labelledby="model-title" class="doc-section">
+        <h2 id="model-title">How Blackout works</h2>
+        <p>QNX’s Power-Safe filesystem comes back to a stable snapshot. A sync can make part of an update durable, and the periodic snapshot can land between writes that an application intended to make together. Blackout’s interposer records file-changing calls and forces snapshots during recording, while QEMU logs block writes. The host rebuilds each distinct candidate disk and runs recovery and checks on a fresh QNX guest.</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Finding</th><th scope="col">What it means</th></tr></thead><tbody>
+          <tr><th scope="row">Own-sync gap</th><td>The application’s own sync can make a rule-breaking state durable.</td></tr>
+          <tr><th scope="row">Acknowledged but not durable</th><td>The application reported success before a state that honors the promise was guaranteed to survive.</td></tr>
+          <tr><th scope="row">Timer gap</th><td>The filesystem’s periodic snapshot can make an intermediate, rule-breaking state durable.</td></tr>
+        </tbody></table></div>
+        <p>Coverage applies to the recorded workload on one Power-Safe data filesystem with one writer at a time. Blackout traces supported libc operations in dynamically linked programs. Memory-mapped writes, statically linked writers, concurrent writers, full disks, and write errors fall outside the model. A recovery trial exercises the selected second cut.</p>
+        <div class="related">
+          <a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md"><strong>Design and model</strong><span>Snapshot reconstruction, recorded traces, and cut boundaries.</span></a>
+          <a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md"><strong>Validation on QNX</strong><span>Known-answer scenarios, live cuts, and reproduction commands.</span></a>
+        </div>
+      </section>
+      <footer class="page-footer"><span>Blackout · Apache-2.0</span><a href="#overview">Back to top ↑</a></footer>
+    </main>
+
+    <aside class="page-outline">
+      <nav aria-label="On this page">
+        <p class="nav-label">On this page</p>
+        <a href="#setup">Set up QNX and QEMU</a>
+        <a href="#first-run">Run the gateway example</a>
+        <a href="#scenarios">Build your own scenario</a>
+        <a href="#power-cuts">Replay a failure</a>
+        <a href="#ci">Gate a change in CI</a>
+      </nav>
+      <div class="target-note"><span class="target-dot"></span><div><strong>Tested target</strong><small>QNX 8.0 · x86_64 in QEMU</small></div></div>
+    </aside>
+  </div>
+
+  <dialog class="search-dialog" id="search-dialog" aria-labelledby="search-title">
+    <div class="search-heading"><h2 id="search-title">Search documentation</h2><form method="dialog"><button type="submit" aria-label="Close search">Esc</button></form></div>
+    <label class="sr-only" for="search-field">Search guide sections and commands</label>
+    <input type="search" id="search-field" placeholder="Try replay, timeout, or after_ack" autocomplete="off">
+    <p id="search-status" aria-live="polite"></p>
+    <ul class="search-results" id="search-results"></ul>
+  </dialog>
+  <div class="sr-only" id="copy-status" role="status"></div>
+</body>
+</html>

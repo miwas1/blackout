@@ -1,0 +1,8 @@
+{
+  "name": "blackout-docs",
+  "deploy": {
+    "install": "true",
+    "build": "node site/build.mjs",
+    "output_directory": "site/dist"
+  }
+}
