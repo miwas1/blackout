@@ -66,6 +66,8 @@ static int (*real_creat)(const char *, mode_t);
 static FILE *(*real_fopen)(const char *, const char *);
 static FILE *(*real_freopen)(const char *, const char *, FILE *);
 static int (*real_close)(int);
+static int (*real_dup)(int);
+static int (*real_dup2)(int, int);
 static ssize_t (*real_write)(int, const void *, size_t);
 static ssize_t (*real_pwrite)(int, const void *, size_t, off_t);
 static ssize_t (*real_writev)(int, const struct iovec *, int);
@@ -82,7 +84,8 @@ static void (*real_sync)(void);
 static int (*real_devctl)(int, int, void *, size_t, int *);
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int ready, active;
+static pthread_once_t setup_once = PTHREAD_ONCE_INIT;
+static int active;
 static dev_t rootdev;
 static int rootfd = -1, markfd = -1, tracefd = -1;
 static uint32_t seq;            /* per-process call and event counter */
@@ -107,20 +110,19 @@ static int private_fd(int fd)
     return hi;
 }
 
-static void bo_setup(void)
+static void bo_setup_impl(void)
 {
     struct stat st;
     const char *root;
 
-    if (ready)
-        return;
-    ready = 1;
     real_open = dlsym(RTLD_NEXT, "open");
     real_openat = dlsym(RTLD_NEXT, "openat");
     real_creat = dlsym(RTLD_NEXT, "creat");
     real_fopen = dlsym(RTLD_NEXT, "fopen");
     real_freopen = dlsym(RTLD_NEXT, "freopen");
     real_close = dlsym(RTLD_NEXT, "close");
+    real_dup = dlsym(RTLD_NEXT, "dup");
+    real_dup2 = dlsym(RTLD_NEXT, "dup2");
     real_write = dlsym(RTLD_NEXT, "write");
     real_pwrite = dlsym(RTLD_NEXT, "pwrite");
     real_writev = dlsym(RTLD_NEXT, "writev");
@@ -149,6 +151,11 @@ static void bo_setup(void)
     if (getenv("BLACKOUT_MARKDEV"))
         markfd = private_fd(real_open(getenv("BLACKOUT_MARKDEV"), O_WRONLY | O_SYNC));
     active = rootfd >= 0 && tracefd >= 0;
+}
+
+static void bo_setup(void)
+{
+    pthread_once(&setup_once, bo_setup_impl);
 }
 
 __attribute__((constructor)) static void bo_constructor(void)
@@ -474,7 +481,8 @@ ssize_t write(int fd, const void *buf, size_t n)
     maybe_cut();
     ssize_t r = real_write(fd, buf, n);
     int e = errno;
-    record("write", (long)r, r < 0 ? e : 0, NORMAL, "%s bytes=%zu", fdname(fd), n);
+    if (r >= 0)
+        record("write", (long)r, 0, NORMAL, "%s bytes=%zu", fdname(fd), n);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -489,8 +497,9 @@ ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)
     maybe_cut();
     ssize_t r = real_pwrite(fd, buf, n, off);
     int e = errno;
-    record("pwrite", (long)r, r < 0 ? e : 0, NORMAL, "%s bytes=%zu offset=%lld", fdname(fd), n,
-           (long long)off);
+    if (r >= 0)
+        record("pwrite", (long)r, 0, NORMAL, "%s bytes=%zu offset=%lld", fdname(fd), n,
+               (long long)off);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -505,7 +514,8 @@ ssize_t writev(int fd, const struct iovec *iov, int cnt)
     maybe_cut();
     ssize_t r = real_writev(fd, iov, cnt);
     int e = errno;
-    record("writev", (long)r, r < 0 ? e : 0, NORMAL, "%s parts=%d", fdname(fd), cnt);
+    if (r >= 0)
+        record("writev", (long)r, 0, NORMAL, "%s parts=%d", fdname(fd), cnt);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -519,7 +529,8 @@ int ftruncate(int fd, off_t len)
     pthread_mutex_lock(&lock);
     maybe_cut();
     int r = real_ftruncate(fd, len), e = errno;
-    record("ftruncate", r, r ? e : 0, NORMAL, "%s length=%lld", fdname(fd), (long long)len);
+    if (r == 0)
+        record("ftruncate", r, 0, NORMAL, "%s length=%lld", fdname(fd), (long long)len);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -533,7 +544,8 @@ int truncate(const char *path, off_t len)
     pthread_mutex_lock(&lock);
     maybe_cut();
     int r = real_truncate(path, len), e = errno;
-    record("truncate", r, r ? e : 0, NORMAL, "%s length=%lld", path, (long long)len);
+    if (r == 0)
+        record("truncate", r, 0, NORMAL, "%s length=%lld", path, (long long)len);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -549,7 +561,8 @@ int rename(const char *from, const char *to)
     pthread_mutex_lock(&lock);
     maybe_cut();
     int r = real_rename(from, to), e = errno;
-    record("rename", r, r ? e : 0, NORMAL, "%s -> %s", from, to);
+    if (r == 0)
+        record("rename", r, 0, NORMAL, "%s -> %s", from, to);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -563,7 +576,8 @@ int unlink(const char *path)
     pthread_mutex_lock(&lock);
     maybe_cut();
     int r = real_unlink(path), e = errno;
-    record("unlink", r, r ? e : 0, NORMAL, "%s", path);
+    if (r == 0)
+        record("unlink", r, 0, NORMAL, "%s", path);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -577,7 +591,8 @@ int rmdir(const char *path)
     pthread_mutex_lock(&lock);
     maybe_cut();
     int r = real_rmdir(path), e = errno;
-    record("rmdir", r, r ? e : 0, NORMAL, "%s", path);
+    if (r == 0)
+        record("rmdir", r, 0, NORMAL, "%s", path);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -607,7 +622,8 @@ int link(const char *from, const char *to)
     pthread_mutex_lock(&lock);
     maybe_cut();
     int r = real_link(from, to), e = errno;
-    record("link", r, r ? e : 0, NORMAL, "%s -> %s", from, to);
+    if (r == 0)
+        record("link", r, 0, NORMAL, "%s -> %s", from, to);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -700,23 +716,75 @@ int devctl(int fd, int dcmd, void *data, size_t n, int *info)
     return r;
 }
 
-/* Closing a descriptor drops the holds taken through it. */
+/* Closing a descriptor drops the holds taken through it, and never closes our own FDs. */
 int close(int fd)
 {
     bo_setup();
+    if (active && ours(fd)) {
+        errno = EBADF;
+        return -1;
+    }
     if (!active || fd < 0 || fd >= MAXFD)
         return real_close(fd);
-    fd_path[fd][0] = '\0';
-    if (!fd_holds[fd])
-        return real_close(fd);
     pthread_mutex_lock(&lock);
+    fd_path[fd][0] = '\0';
+    int had_holds = fd_holds[fd];
     int r = real_close(fd), e = errno;
-    holds -= fd_holds[fd];
-    fd_holds[fd] = 0;
-    if (holds < 0)
-        holds = 0;
-    if (!held())
-        released("close");
+    if (had_holds) {
+        holds -= had_holds;
+        fd_holds[fd] = 0;
+        if (holds < 0)
+            holds = 0;
+        if (!held())
+            released("close");
+    }
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+int dup(int oldfd)
+{
+    bo_setup();
+    if (!active)
+        return real_dup(oldfd);
+    pthread_mutex_lock(&lock);
+    int r = real_dup(oldfd), e = errno;
+    if (r >= 0 && r < MAXFD && oldfd >= 0 && oldfd < MAXFD && r != oldfd && fd_path[oldfd][0])
+        memcpy(fd_path[r], fd_path[oldfd], sizeof fd_path[r]);
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+int dup2(int oldfd, int newfd)
+{
+    bo_setup();
+    if (active && ours(newfd)) {
+        errno = EBADF;
+        return -1;
+    }
+    if (!active)
+        return real_dup2(oldfd, newfd);
+    pthread_mutex_lock(&lock);
+    int had_holds = (newfd >= 0 && newfd < MAXFD && newfd != oldfd) ? fd_holds[newfd] : 0;
+    int r = real_dup2(oldfd, newfd), e = errno;
+    if (r >= 0 && newfd != oldfd) {
+        if (newfd >= 0 && newfd < MAXFD) {
+            if (oldfd >= 0 && oldfd < MAXFD && fd_path[oldfd][0])
+                memcpy(fd_path[newfd], fd_path[oldfd], sizeof fd_path[newfd]);
+            else
+                fd_path[newfd][0] = '\0';
+        }
+        if (had_holds) {
+            holds -= had_holds;
+            fd_holds[newfd] = 0;
+            if (holds < 0)
+                holds = 0;
+            if (!held())
+                released("dup2");
+        }
+    }
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
