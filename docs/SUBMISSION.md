@@ -71,6 +71,8 @@ Teams choose a real-time operating system because its behaviour is specified in 
 
 That defined behaviour is what makes Blackout possible. A cut can only come back to a snapshot, so the disks it can leave form a short list. The gateway demo makes 8 file-changing calls and leaves 7 distinct disks to check. Blackout boots QNX on every one, so its answer covers the whole recorded run and is not a sample.
 
+The technique has a history: ALICE ([Pillai et al., OSDI 2014](https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai)) and CrashMonkey ([Mohan et al., OSDI 2018](https://www.usenix.org/conference/osdi18/presentation/mohan)) record a run and rebuild the states a crash could leave, and neither runs a QNX target. What Blackout adds comes from QNX: its model is the documented Power-Safe snapshot behaviour, and the filesystem itself makes each candidate disk on a real guest, so no crash state is simulated ([prior art in the design](https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md#prior-art-and-what-is-specific-to-qnx)).
+
 QNX also gives the application the means to fix what Blackout finds. The fixed gateway build holds the snapshot across its two writes with `QNX6FS_SNAPSHOT_HOLD`, and the same checks then pass on every disk.
 
 The platform guarantees that the filesystem survives. Blackout lets a developer show, before the device ships, that the application built on it survives too. Blackout does not measure timing. It tests the other promise a product on QNX makes: that it is right at every boot.
@@ -356,6 +358,7 @@ ours and no command reproduces them.
 | --- | --- |
 | 1,100 automotive software developers; debugging and testing the most cited challenge, at 44% | QNX press release for the 2026 Under the Hood: SDV Developer Report, 21 October 2026 |
 | 11 programs, 60 crash vulnerabilities | Pillai et al., "All File Systems Are Not Created Equal", OSDI 2014, abstract |
+| ALICE and CrashMonkey record a run and rebuild crash states (no figure; a claim about prior art) | Pillai et al., OSDI 2014, abstract; Mohan et al., "Finding Crash-Consistency Bugs with Bounded Black-Box Crash Testing", OSDI 2018, abstract. Read on 11 December 2026 |
 | A snapshot is made on `sync()` or `fsync()`, or from the periodic timer | QNX SDP 8.0 Utilities Reference, `fs-qnx6.so`, option `snapshot=` |
 | Industries QNX serves | "About QNX" on qnx.software |
 
