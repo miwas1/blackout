@@ -8,7 +8,7 @@ files:
   old.txt: old.txt
   new.txt: new.txt
 setup:    true
-workload: vim -u NONE -i NONE -N -es -c '0r /data/blackout/bin/new.txt' -c '$d' -c wq /ed/notes.txt && echo SAVED
+workload: vim -u NONE -i NONE -N -es -c 'w /ed/notes.txt' -c q /data/blackout/bin/new.txt && echo SAVED
 recover:  true
 acks:
   saved: 'SAVED'
