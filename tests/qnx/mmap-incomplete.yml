@@ -1,0 +1,13 @@
+# Challenge test (I3 L5 / ROADMAP Item 5): writes via MAP_SHARED mmap are outside
+# libc interposition. Expected: exit 3 (incomplete evidence), never exit 0.
+name: qnx-mmap-incomplete
+disk_size: 16M
+mount: /mmaptest
+files:
+  mmap-writer: ../../build/qnx-x86_64/mmap-writer
+setup:    true
+workload: mmap-writer /mmaptest/data.bin
+recover:  true
+rules:
+  - name: placeholder check passes
+    check: true

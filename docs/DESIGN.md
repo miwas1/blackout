@@ -96,8 +96,11 @@ The outcome is compared with the rebuilt states the model allows at that point. 
 "exactly" when the recovery command and every check printed the same text, and "by verdict"
 when only pass and fail agree. A finding is confirmed when the cut came back to the state the
 finding names. An acknowledgment finding also requires evidence of the relevant
-acknowledgment in the live trace. An ack finding that depends on the timer has no single cut
-and is not tried.
+acknowledgment in the live trace. If it requires a snapshot after an earlier call S,
+the interposer pauses before S+1. The guest helper queries the Power-Safe dirty flag using
+`DCMD_FSYS_FILE_FLAGS` and releases the pause once the filesystem is clean. The workload
+continues to the cut boundary. The comparison considers reconstructed states at or after S.
+Use `blackout cut RUN --snapshot-after S --after K` to try the two boundaries directly.
 
 `blackout recovery-cut` copies one rebuilt disk, runs the recovery command under the
 interposer with snapshot forcing disabled, and kills QEMU at a selected recovery call. A new
@@ -186,11 +189,25 @@ loops over `blackout cut` on a copy of the run in `runs/sweep/`.
 ## Limits
 
 - One writer at a time. Calls are serialised inside a process, not across processes.
-- The interposer sees libc calls. Writes through `mmap` and statically linked programs are not
-  seen. That is why the SQLite demo does not use WAL mode.
+- The interposer sees libc calls. Writes through a writable shared `mmap` (`PROT_WRITE | MAP_SHARED`)
+  on the filesystem under test are detected and mark the run **incomplete** (`exit 3`) rather than
+  producing a silent clean pass; statically linked programs remain outside interposition.
 - Recovery trials cover selected second cuts. A full disk and write errors remain outside the model.
 - A report covers one recorded run. It says nothing about other inputs.
 - Only the x86_64 QEMU target has been run.
+
+## Competing approaches
+
+Two credible alternatives were weighed against the `LD_PRELOAD` snapshot-forcing design:
+
+1. **Host-side block-flush replay without guest interposition** (for example, replaying QEMU `blklogwrites`
+   or an NBD disk server only at guest `FLUSH` entries): works on statically linked and `mmap`-heavy
+   programs, but sees only the application's own syncs—so it cannot reconstruct intermediate periodic-timer
+   snapshots (`timer gap` findings), cannot observe `QNX6FS_SNAPSHOT_HOLD` windows, and cannot align
+   disk states with individual calls or stdout acknowledgments without an external witness channel.
+2. **QNX native `MsgReply` / IPC interposition** (future [ROADMAP.md](ROADMAP.md) item 16): would capture
+   acknowledgments sent directly over QNX message passing rather than stdout, at the cost of requiring
+   per-server message-type schemas to identify which reply represents a client commit.
 
 ## Where the ideas came from
 

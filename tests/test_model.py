@@ -104,6 +104,8 @@ class Judge(unittest.TestCase):
                       "rules": {"consistent": {"ok": False, "status": None, "output": ""}}}}
         v = model.judge(0, states, [], {}, [CONSISTENT], res)
         self.assertEqual(v.findings, [])
+        self.assertEqual(len(v.incomplete), 1)
+        self.assertIn("did not produce an exit status", v.incomplete[0])
 
     def test_retry_rules_pass_and_fail(self):
         retry_rule = Rule("credited once after retry", "meterctl verify")

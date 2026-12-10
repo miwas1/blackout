@@ -82,6 +82,14 @@ def finding_sentences(f, n):
     return ["The rule already fails on the disk before the workload starts. Check the setup."]
 
 
+def cut_timing(cut):
+    if cut.get("snapshot_after") is not None:
+        return ", after waiting for a snapshot at call %d and resuming" % cut["snapshot_after"]
+    if cut["waited_for_timer"]:
+        return ", after waiting past the snapshot period"
+    return ""
+
+
 def live_sentence(f):
     """What a real power cut showed for a finding, or None if there is nothing to say."""
     live = f.get("live")
@@ -89,9 +97,14 @@ def live_sentence(f):
         return None
     where = ("before the first call" if live["after_call"] == 0
              else "right after call %d" % live["after_call"])
-    how = ("The program was stopped %s and left for longer than the snapshot period, then the "
-           "virtual machine was killed." if live["waited_for_timer"]
-           else "The virtual machine was killed %s.") % where
+    if live.get("snapshot_after") is not None:
+        how = ("Blackout paused after call %d, waited for Power-Safe to finish committing, then "
+               "resumed the workload and killed the virtual machine %s.") % (live["snapshot_after"], where)
+    elif live["waited_for_timer"]:
+        how = ("The program was stopped %s and left for longer than the snapshot period, then the "
+               "virtual machine was killed.") % where
+    else:
+        how = "The virtual machine was killed %s." % where
     if live["status"] == "confirmed":
         return "Confirmed by a real power cut. %s A fresh QNX guest came back to this state." % how
     if live["status"] == "other state":

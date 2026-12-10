@@ -1,0 +1,49 @@
+# Release notes
+
+## 0.1.0
+
+First release, prepared for the QNX Global Hackathon (Developer Tooling & Host Tools).
+Target: QNX SDP 8.0 on x86_64 in QEMU, built with `qcc -Vgcc_ntox86_64`. Host: Linux with
+Python 3.
+
+### Commands
+
+- `run` records a scenario on a QNX guest, rebuilds the disk states a power cut can leave,
+  boots a fresh guest on each one, runs the application's recovery and judges its rules.
+  `--confirm` follows up with live power cuts.
+- `cut`, `confirm` and `recovery-cut` kill the virtual machine at a chosen workload or
+  recovery call and report what the next boot finds.
+- `replay` boots QNX on a saved state and opens a shell, or runs one command.
+- `compare` writes one page showing two runs. `gate` checks a candidate run against a
+  baseline for new findings or lost evidence.
+- `report` judges a saved run again and rewrites its reports without a guest.
+- `doctor` checks the QNX SDK, cross-compiler, QEMU, KVM, guest image and target build,
+  with a fix for each failed check and `--json` output.
+
+### Scenarios
+
+- Rules are guest commands. A rule with `after_ack` applies once the application has
+  reported success, and one rule can cover each captured acknowledgment ID.
+- A `retry` step reissues a request after recovery and checks the result after another boot.
+- `timeout` limits recovery and each check.
+
+### Output
+
+- `report.html` opens offline and carries the timeline, findings, check output and replay
+  commands. Findings are grouped by what went wrong.
+- `results.json` and `junit.xml` for scripts and CI test viewers.
+- Exit statuses separate findings, setup errors and incomplete evidence.
+
+### Included workloads
+
+- Six demo applications, each with a buggy and a fixed scenario: gateway configuration,
+  application update, diagnostic log rotation, telemetry queue, alarm audit trail and
+  prepaid meter. An optional SQLite ledger runs at three durability settings.
+- A harness for open-source projects at pinned commits. [What was reported](oss/RESULTS.md)
+- A codelab on a two-file configuration update. [Codelab](docs/CODELAB.md)
+
+### Known limits
+
+Coverage applies to the recorded workload, one Power-Safe data filesystem and one writer at
+a time. Memory-mapped writes, statically linked writers, concurrent writers, full disks and
+write errors are outside it. [Roadmap](docs/ROADMAP.md)

@@ -101,7 +101,9 @@ allows, and `oss/run.sh` gave 67 of 68 predictions on 28 scenarios. Items 5 and 
 - **Where:** `target/libblackout.c`, `judge_doc` in `blackout/pipeline.py`.
 - **Done when:** a twenty-line test program that writes through a map ends with status 3 and
   the sentence "writes through a shared memory map are not seen".
-- **Size:** a quarter of a day.
+- **Done.** Implemented in `target/libblackout.c` (`mmap`) and `blackout/pipeline.py` (`judge_doc`),
+  and verified on QNX 8.0 via `tests/qnx/mmap_writer.c` and `tests/qnx/mmap-incomplete.yml`
+  (exit status `3`, `"Writes through a shared memory map are not seen (/mmaptest/data.bin); Blackout cannot declare this run clean."`).
 
 ### 6. Scenarios cannot set the environment or place a data file
 

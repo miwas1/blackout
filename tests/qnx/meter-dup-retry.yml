@@ -1,0 +1,29 @@
+# Challenge test (Worked Example B3): first recovery passes (balance 60000), but
+# retrying the same token after reboot double-credits (balance 110000).
+# Expected: plain & ack rules pass; retry_rules fail with RETRY findings (exit 1).
+name: qnx-meter-dup-retry
+disk_size: 16M
+mount: /meter
+files:
+  meterd:   ../../build/qnx-x86_64/meterd-dup
+  meterctl: ../../build/qnx-x86_64/meterctl
+setup:    meterd init --balance 10000
+workload: meterd recharge --token 4417-0092-5530 --amount 50000
+recover:  meterd recover
+retry:    meterd recharge --token 4417-0092-5530 --amount 50000
+retry_statuses:
+  - 0
+  - 1
+acks:
+  recharge-ok: 'RECHARGE OK'
+rules:
+  - name: token used implies balance credited
+    check: meterctl verify
+  - name: an acknowledged recharge survives
+    after_ack: recharge-ok
+    check: meterctl has-credit 60000
+retry_rules:
+  - name: retry leaves balance matching used tokens
+    check: meterctl verify
+  - name: retry leaves exactly one credit after reboot
+    check: meterctl credited-once 60000 4417-0092-5530

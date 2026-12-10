@@ -42,13 +42,14 @@ def finding(d, cls):
 class LivePlan(unittest.TestCase):
     def test_which_cut_shows_which_finding(self):
         d = doc([])
-        self.assertEqual(pipeline.live_plan(finding(d, model.OWN_SYNC)), (2, False))
+        self.assertEqual(pipeline.live_plan(finding(d, model.OWN_SYNC)), (2, False, None))
         timer = [f for f in d["findings"] if f["class"] == model.TIMER]
-        self.assertEqual(sorted(pipeline.live_plan(f) for f in timer), [(1, True), (3, True)])
+        self.assertEqual(sorted(pipeline.live_plan(f) for f in timer), [(1, True, None), (3, True, None)])
 
-    def test_an_ack_finding_that_needs_the_timer_has_no_single_cut(self):
+    def test_timer_ack_plans_snapshot_then_cut_or_waits_at_the_cut(self):
         f = {"class": model.ACKED, "certain": False, "first_cut": 4, "calls": [3]}
-        self.assertIsNone(pipeline.live_plan(f))
+        self.assertEqual(pipeline.live_plan(f), (4, False, 3))
+        self.assertEqual(pipeline.live_plan(dict(f, first_cut=3)), (3, True, None))
 
 
 class LinkLive(unittest.TestCase):
@@ -86,6 +87,33 @@ class LinkLive(unittest.TestCase):
     def test_unanalysed_cut(self):
         d = doc([live(2, False, False, "x", analysed=False)])
         self.assertEqual(finding(d, model.OWN_SYNC)["live"]["status"], "not analysed")
+
+    def test_staged_cut_requires_the_ack_and_keeps_plain_cut_separate(self):
+        ack = {"name": "accepted", "id": "42", "after_call": 4}
+        staged = dict(live(4, False, False, "balance 0", "reset"), snapshot_after=3, acks=[ack])
+        plain = dict(live(4, False, True, "ok"), acks=[ack])
+        d = doc([])
+        d["scenario"]["rules"][0].update(after_ack="accepted", operation_id="42")
+        d["acks"] = [ack]
+        pipeline._store_live(d, staged)
+        pipeline._store_live(d, plain)
+        pipeline.judge_doc(d)
+        f = next(f for f in d["findings"] if f["class"] == model.ACKED and not f["certain"])
+        self.assertEqual(f["live"]["status"], "confirmed")
+        self.assertEqual(staged["allowed_calls"], [3, 4])
+        self.assertEqual(len(d["live_cuts"]), 2)
+        self.assertIn("paused after call 3", explain.live_sentence(f))
+        staged.update(live(4, False, False, "balance 10000"))
+        pipeline.judge_doc(d)
+        self.assertEqual(finding_by_call(d, 3)["live"]["status"], "unexpected")
+        staged.update(live(4, False, False, "balance 0", "reset"))
+        staged["acks"] = [dict(ack, id="43")]
+        pipeline.judge_doc(d)
+        self.assertEqual(finding_by_call(d, 3)["live"]["status"], "ack missing")
+
+
+def finding_by_call(d, k):
+    return next(f for f in d["findings"] if f["class"] == model.ACKED and k in f["calls"])
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 from . import __version__, pipeline, scenario, wlog
-from .explain import (ack_label, call_label, cell_statuses, cut_range, finding_sentences,
+from .explain import (ack_label, call_label, cell_statuses, cut_range, cut_timing, finding_sentences,
                       headline, live_sentence, problem_counts, problems, replay_command)
 from .guest import GuestError, GuestImage
 
@@ -134,8 +134,7 @@ def print_cut(doc, result, out=sys.stdout):
     t = result["after_call"]
     w()
     w("Blackout  live power cut on %s" % doc["scenario"]["name"])
-    w("  power cut   %s%s" % (cut_range(t, t, n), ", after waiting past the snapshot period"
-                               if result["waited_for_timer"] else ""))
+    w("  power cut   %s%s" % (cut_range(t, t, n), cut_timing(result)))
     for line in (result["program_output"].strip() or "(nothing)").splitlines():
         w("  program had printed:  " + line)
     w("  then        QEMU was killed, and a fresh QNX 8.0 guest booted on the disk it left")
@@ -211,9 +210,11 @@ def main(argv=None):
     p_cut.add_argument("results", help="results directory of an earlier run")
     p_cut.add_argument("--after", type=int, required=True, metavar="K",
                        help="cut right after call K (0: before the first call)")
-    p_cut.add_argument("--wait", action="store_true",
-                       help="first leave the guest alone past the snapshot period, so the "
-                            "periodic snapshot lands on that point")
+    cut_timing_options = p_cut.add_mutually_exclusive_group()
+    cut_timing_options.add_argument("--wait", action="store_true",
+                                    help="wait past the snapshot period at the cut boundary")
+    cut_timing_options.add_argument("--snapshot-after", type=int, metavar="S",
+                                    help="pause after the earlier call S until Power-Safe commits, then resume")
 
     p_compare = sub.add_parser("compare", help="one page showing two saved runs together")
     p_compare.add_argument("first", help="results directory, for example the buggy build's run")
@@ -282,7 +283,8 @@ def main(argv=None):
                 doc = pipeline.rereport(args.results)
         elif args.command == "cut":
             with pipeline.edit_run(args.results):
-                doc, result = pipeline.cut(args.results, GuestImage.locate(), args.after, args.wait, say)
+                doc, result = pipeline.cut(args.results, GuestImage.locate(), args.after, args.wait, say,
+                                           snapshot_after=args.snapshot_after)
             return print_cut(doc, result)
         elif args.command == "confirm":
             with pipeline.edit_run(args.results):

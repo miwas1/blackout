@@ -317,14 +317,40 @@ class TimeLimit(unittest.TestCase):
         self.assertTrue(result["rules"]["r2"]["ok"])
 
     def test_a_recovery_that_runs_out_of_time_breaks_every_rule(self):
-        from blackout import pipeline
+        from blackout import cli, explain, pipeline, report
         out = self.output([("chk", 0), ("mount", 0), ("recover", pipeline.TIMED_OUT)],
                           {"recover": "did not finish within 7 seconds"})
         result, _status, _files = pipeline._parse_recovery_outcome(self.scn(), out)
         self.assertTrue(result["analysed"])
         for name in ("r1", "r2"):
             self.assertFalse(result["rules"][name]["ok"])
+            self.assertEqual(result["rules"][name]["status"], pipeline.TIMED_OUT)
             self.assertIn("recovery command did not finish within 7 seconds", result["rules"][name]["output"])
+        # End-to-end composition through judge_doc, timeline cells, JUnit, and CLI exit code.
+        doc = {
+            "blackout": 2,
+            "scenario": self.scn().to_json(),
+            "initial_state": "s0",
+            "calls": [{"k": 1, "name": "write", "detail": "/t/x bytes=4", "ret": 4, "errno": 0,
+                       "own_sync": True, "under_hold": False, "state": "s1"}],
+            "events": [],
+            "acks": [],
+            "states": {
+                "s0": {"analysed": True, "chkqnx6fs": {"status": 0, "output": ""},
+                       "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "ok"},
+                       "rules": {"r1": {"ok": True, "status": 0, "output": "OK"},
+                                 "r2": {"ok": True, "status": 0, "output": "OK"}}},
+                "s1": result,
+            },
+            "results_dir": "runs/hung",
+        }
+        pipeline.judge_doc(doc)
+        self.assertEqual(len(doc["findings"]), 2)
+        self.assertEqual(cli.exit_status(doc), 1)
+        cells = explain.cell_statuses(doc)
+        self.assertEqual(cells["r1"], ["ok", "certain"])
+        self.assertEqual(cells["r2"], ["ok", "certain"])
+        self.assertIn('failures="2"', report.render_junit(doc, "runs/hung"))
 
     def test_a_recovery_that_fails_outright_is_still_not_analysed(self):
         from blackout import pipeline

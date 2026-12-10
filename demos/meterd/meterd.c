@@ -136,6 +136,7 @@ static int cmd_recharge(const char *token, long long amount)
     char body[96], line[128];
 
     replay_commits(&t, &balance);
+#ifndef METER_DUP_RETRY
     for (int i = 0; i < t.count; i++) {
         if (strcmp(t.token[i], token) == 0) {
             if (t.amount[i] == amount) {
@@ -147,6 +148,7 @@ static int cmd_recharge(const char *token, long long amount)
             return 1;
         }
     }
+#endif
     if (t.count >= METER_MAX_TOKENS) {
         fprintf(stderr, "meterd: token ledger full (%d)\n", METER_MAX_TOKENS);
         return 2;

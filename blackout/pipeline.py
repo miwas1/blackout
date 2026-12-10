@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 
 from . import disk, model, report, scenario, trace, wlog
-from .explain import ack_label
+from .explain import ack_label, cut_timing
 from .explain import problems as explain_problems
 from .guest import GUEST_BIN, GUEST_DIR, ROOT, Guest, GuestError, GuestImage, logged_disk, plain_disk
 
@@ -208,6 +208,7 @@ def record(scn, out_dir, image, say):
         guest.fetch(GUEST_DIR + "/setup.out", os.path.join(rec, "setup.out"))
     finally:
         guest.kill()
+        _unlink_quiet(os.path.join(rec, "sys.qcow2"))
     return {"dir": rec, "base": base, "log": log, "layout": layout,
             "workload_status": status["workload"]}
 
@@ -365,7 +366,7 @@ def _parse_recovery_outcome(scn, output, rules=None):
                                       "output": files.get("rule%d" % i, "")}
         if stuck:
             result["rules"][rule.name] = {
-                "ok": False, "status": None,
+                "ok": False, "status": TIMED_OUT,
                 "output": "the recovery command did not finish within %d seconds, so this check was not run"
                           % scn.timeout}
     return result, status, files
@@ -458,14 +459,17 @@ def recover(scn, out_dir, image, states, jobs, say):
 
 # ---------------------------------------------------------------- live power cut
 
-def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
-    probe = ("if grep -q 'E\tcut\t' %s/run.out 2>/dev/null; then echo PAUSED; "
+def _wait_for_boundary(guest, run, script, event):
+    probe = ("if grep -q 'E\t%s\t' %s/run.out 2>/dev/null; then echo PAUSED; "
              "elif grep -q '%s workload' %s/%s.out 2>/dev/null; then echo DONE; "
-             "else echo WAIT; fi" % (GUEST_DIR, TAG, GUEST_DIR, script))
+             "else echo WAIT; fi" % (event, GUEST_DIR, TAG, GUEST_DIR, script))
     for _ in range(400):
-        _rc, out = guest.run(probe)
+        try:
+            rc, out = guest.run(probe, timeout=10)
+        except subprocess.TimeoutExpired:
+            continue
         reached = out.decode("utf-8", "replace").strip()
-        if reached in ("PAUSED", "DONE"):
+        if rc == 0 and reached in ("PAUSED", "DONE"):
             break
         time.sleep(0.3)
     else:
@@ -473,7 +477,11 @@ def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
     local = os.path.join(run, "run.out")
     guest.fetch(GUEST_DIR + "/run.out", local)
     with open(local, "rb") as f:
-        tr = trace.parse(f.read())
+        return reached, trace.parse(f.read())
+
+
+def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
+    reached, tr = _wait_for_boundary(guest, run, script, "cut")
     if after_call is not None:
         # The interposer stops whichever process is about to make call after_call + 1. If
         # there is no such call, nothing is stopped and the workload runs to its end: that
@@ -488,17 +496,19 @@ def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
     return tr
 
 
-def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print):
+def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print, *, snapshot_after=None):
     """A real power cut. Nothing is forced and nothing is reconstructed.
 
     The workload runs under the interposer's cut mode, which stops the process that is about
     to make call `after_call` + 1. For a cut after the last call nothing is stopped; the
     workload finishes, with whatever it says on the way out, and the cut comes then. With
     wait_timer the guest is then left alone for longer than the filesystem's snapshot period,
-    so the periodic snapshot lands on that point. QEMU is killed, and a fresh guest reports
-    what is on the disk the cut left.
+    so the periodic snapshot can land on that point. With snapshot_after, pause earlier,
+    wait for Power-Safe to become clean, then resume to the final cut boundary.
     """
     name = "after-%d%s" % (after_call, "-timer" if wait_timer else "")
+    if snapshot_after is not None:
+        name += "-snapshot-at-%d" % snapshot_after
     run = os.path.join(out_dir, "live", name)
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(run)
@@ -509,8 +519,26 @@ def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print):
     guest = Guest(run, image, plain_disk(data)).start()
     try:
         guest.push({**_target_tools(), **scn.files}, GUEST_BIN)
-        guest.start_script("cut.sh", _workload_script(scn, "BLACKOUT_CUT_BEFORE=%d" % (after_call + 1)))
+        env = "BLACKOUT_CUT_BEFORE=%d" % (after_call + 1)
+        if snapshot_after is not None:
+            resume_file = "%s/.snapshot-resume-%s" % (GUEST_DIR, os.urandom(8).hex())
+            env += " BLACKOUT_SNAPSHOT_BEFORE=%d BLACKOUT_SNAPSHOT_RESUME=%s" % (
+                snapshot_after + 1, resume_file)
+        guest.start_script("cut.sh", _workload_script(scn, env))
+        if snapshot_after is not None:
+            reached, paused = _wait_for_boundary(guest, run, "cut.sh", "snapshot_pause")
+            if reached != "PAUSED" or len(paused.calls) != snapshot_after:
+                raise PipelineError("snapshot pause after call %d was not reached" % snapshot_after)
+            say("live cut: waiting for Power-Safe to commit the state after call %d" % snapshot_after)
+            rc, out = guest.run("%s/blackout-helper wait-snapshot %s %d && : > %s" % (
+                GUEST_BIN, _sh_quote(scn.mount), SNAPSHOT_WAIT, resume_file), timeout=SNAPSHOT_WAIT + 10)
+            if rc:
+                raise PipelineError("could not stage the snapshot after call %d: %s" % (
+                    snapshot_after, out.decode("utf-8", "replace").strip()))
         tr = _stop_for_cut(guest, run, "cut.sh", after_call, wait_timer, say)
+        if snapshot_after is not None and not any(
+                e.name == "snapshot_resume" and e.after_call == snapshot_after for e in tr.events):
+            raise PipelineError("workload did not resume from the snapshot pause after call %d" % snapshot_after)
     finally:
         guest.kill()  # the power cut
         _unlink_quiet(os.path.join(run, "sys.qcow2"))
@@ -518,21 +546,24 @@ def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print):
     result = _recover_state(scn, os.path.join(run, "recover"), image, data, do_retry=False)
     result.update({"after_call": after_call, "waited_for_timer": wait_timer,
                    "program_output": tr.program_output(), "acks": tr.acknowledgments(scn.acks)})
+    if snapshot_after is not None:
+        result["snapshot_after"] = snapshot_after
     return result
 
 
 def live_plan(finding):
-    """The live cut that would show a finding for real: (after_call, wait_timer), or None.
-
-    An own-sync gap and a certain ack finding need no luck: cut right there. A timer gap needs
-    the periodic snapshot to land first. An ack finding that depends on the timer would need
-    the timer at one call and the cut at a later one; that is not attempted.
-    """
+    """The live cut plan: (after_call, wait_here, snapshot_after), or None."""
     if finding["class"] == model.OWN_SYNC or (finding["class"] == model.ACKED and finding["certain"]):
-        return finding["first_cut"], False
-    if finding["class"] == model.TIMER:
-        return finding["calls"][0], True
+        return finding["first_cut"], False, None
+    if finding["class"] in (model.ACKED, model.TIMER):
+        k = finding["calls"][0]
+        t = finding["first_cut"] if finding["class"] == model.ACKED else k
+        return (t, False, k) if k < t else (t, True, None)
     return None
+
+
+def _live_key(cut):
+    return cut["after_call"], cut["waited_for_timer"], cut.get("snapshot_after")
 
 
 def _same_outcome(live, state, rules, exact):
@@ -551,9 +582,9 @@ def link_live(doc):
     states = [doc["initial_state"]] + [c["state"] for c in calls]
     timeline = model.Model(len(calls), [c["k"] for c in calls if c["own_sync"]])
     rules = doc["scenario"]["rules"]
-    done = {(c["after_call"], c["waited_for_timer"]): c for c in doc.get("live_cuts", [])}
+    done = {_live_key(c): c for c in doc.get("live_cuts", [])}
     observed = {}
-    for cut in done.values():
+    for plan, cut in done.items():
         # Which reconstructed states does the observed outcome agree with, among those the
         # model allows for a cut at this point?
         t = cut["after_call"]
@@ -565,29 +596,33 @@ def link_live(doc):
                     for a in doc["acks"] if a["after_call"] <= t}
         actual = {model.ack_key(a["name"], a.get("id")): ack_label(a)
                   for a in acks if a["after_call"] <= t}
-        observed[(t, cut["waited_for_timer"])] = set(actual)
+        observed[plan] = set(actual)
         cut["ack_differences"] = (
             sorted("missing " + expected[key] for key in expected.keys() - actual.keys())
             + sorted("unexpected " + actual[key] for key in actual.keys() - expected.keys()))
-        cut["allowed_calls"] = [k for k in range(timeline.last_sync(t), t + 1) if states[k]]
-        usable = [k for k in cut["allowed_calls"]
-                  if cut["analysed"] and doc["states"][states[k]]["analysed"]]
+        earliest = max(timeline.last_sync(t), cut.get("snapshot_after", 0))
+        cut["allowed_calls"] = [k for k in range(earliest, t + 1) if states[k]]
+        usable = [k for k in range(timeline.last_sync(t), t + 1)
+                  if states[k] and cut["analysed"] and doc["states"][states[k]]["analysed"]]
         cut["match"] = "exact"
-        cut["matching_calls"] = [k for k in usable
-                                 if _same_outcome(cut, doc["states"][states[k]], rules, True)]
-        if not cut["matching_calls"]:
+        exact_calls = [k for k in usable if _same_outcome(cut, doc["states"][states[k]], rules, True)]
+        cut["matching_calls"] = [k for k in exact_calls if k >= earliest]
+        if not exact_calls:
             # Same verdicts but different wording: still agreement, of a weaker kind.
             cut["match"] = "verdicts"
             cut["matching_calls"] = [k for k in usable
-                                     if _same_outcome(cut, doc["states"][states[k]], rules, False)]
+                                     if k >= earliest and _same_outcome(cut, doc["states"][states[k]], rules, False)]
     for f in doc["findings"]:
         plan = live_plan(f)
         cut = done.get(plan) if plan else None
         if not plan:
             f["live"] = None
             continue
+        t, wait, snapshot = plan
+        f["live"] = {"status": "not run", "after_call": t, "waited_for_timer": wait}
+        if snapshot is not None:
+            f["live"]["snapshot_after"] = snapshot
         if not cut:
-            f["live"] = {"status": "not run", "after_call": plan[0], "waited_for_timer": plan[1]}
             continue
         expected = f["calls"][0]
         if not cut["analysed"]:
@@ -601,28 +636,26 @@ def link_live(doc):
             status = "other state"
         else:
             status = "unexpected"
-        f["live"] = {"status": status, "after_call": plan[0], "waited_for_timer": plan[1],
-                     "matching_calls": cut["matching_calls"]}
+        f["live"].update(status=status, matching_calls=cut["matching_calls"])
 
 
 def _store_live(doc, result):
-    cuts = [c for c in doc.get("live_cuts", [])
-            if (c["after_call"], c["waited_for_timer"]) != (result["after_call"], result["waited_for_timer"])]
+    cuts = [c for c in doc.get("live_cuts", []) if _live_key(c) != _live_key(result)]
     cuts.append(result)
-    doc["live_cuts"] = sorted(cuts, key=lambda c: (c["after_call"], c["waited_for_timer"]))
+    doc["live_cuts"] = sorted(cuts, key=lambda c: (c["after_call"], c["waited_for_timer"],
+                                                  c.get("snapshot_after", -1)))
 
 
 def _live_anomalies(result):
+    label = "Live cut after call %d%s" % (result["after_call"], cut_timing(result))
     if not result["analysed"]:
-        return ["Live cut after call %d · %s" %
-                (result["after_call"], result.get("unanalysed_reason", "evidence unavailable"))]
+        return ["%s · %s" % (label, result.get("unanalysed_reason", "evidence unavailable"))]
     if not result["matching_calls"]:
-        return ["Live cut after call %d · observed output and verdicts match none of the allowed states."
-                % result["after_call"]]
+        return ["%s · observed output and verdicts match none of the allowed states." % label]
     return []
 
 
-def cut(out_dir, image, after_call, wait_timer=False, say=print):
+def cut(out_dir, image, after_call, wait_timer=False, say=print, *, snapshot_after=None):
     """Run one live power cut against a saved run and add it to that run's reports."""
     shown_dir, out_dir = out_dir, os.path.abspath(out_dir)
     with open(os.path.join(out_dir, "results.json")) as f:
@@ -630,7 +663,12 @@ def cut(out_dir, image, after_call, wait_timer=False, say=print):
     if not 0 <= after_call <= len(doc["calls"]):
         raise PipelineError("this run has calls 1 to %d; --after must be 0 to %d"
                             % (len(doc["calls"]), len(doc["calls"])))
-    result = live_cut(scenario_of(doc, out_dir), out_dir, image, after_call, wait_timer, say)
+    if snapshot_after is not None and not 1 <= snapshot_after < after_call:
+        raise PipelineError("--snapshot-after must be at least 1 and less than --after")
+    if snapshot_after is not None and wait_timer:
+        raise PipelineError("choose either --wait or --snapshot-after")
+    result = live_cut(scenario_of(doc, out_dir), out_dir, image, after_call, wait_timer, say,
+                      snapshot_after=snapshot_after)
     _store_live(doc, result)
     judge_doc(doc)
     write_reports(doc, out_dir, shown_dir)
@@ -656,12 +694,17 @@ def confirm(out_dir, image, jobs=2, say=print):
     say("confirm: %d live power cut(s) to run" % len(plans))
     failures = []
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futures = {pool.submit(live_cut, scn, out_dir, image, k, wait, say): (k, wait) for k, wait in plans}
+        futures = {pool.submit(live_cut, scn, out_dir, image, k, wait, say,
+                               snapshot_after=snapshot): (k, wait, snapshot) for k, wait, snapshot in plans}
         for future in as_completed(futures):
             try:
                 result = future.result()
             except (PipelineError, GuestError, OSError, ValueError, subprocess.SubprocessError) as exc:
-                failures.append("call %d: %s" % (futures[future][0], exc))
+                k, _, snapshot = futures[future]
+                label = "call %d" % k
+                if snapshot is not None:
+                    label += " with snapshot after call %d" % snapshot
+                failures.append("%s: %s" % (label, exc))
                 continue
             _store_live(doc, result)
             judge_doc(doc)
@@ -786,13 +829,24 @@ def judge_doc(doc):
     doc["missing_snapshots"] = [{"call": k, "reason": reason} for k, reason in sorted(missing.items())]
     doc["incomplete"] = verdict.incomplete + [
         "Call %d could not be reconstructed (%s)." % (k, reason) for k, reason in sorted(missing.items())]
+    mmap_events = [e for e in doc.get("events", []) if e["name"] == "mmap"]
+    if mmap_events:
+        paths = []
+        for e in mmap_events:
+            target = (e.get("detail") or "").split(" ", 1)[0]
+            if target and target not in paths:
+                paths.append(target)
+        suffix = " (%s)" % ", ".join(paths) if paths else ""
+        doc["incomplete"].append(
+            "Writes through a shared memory map are not seen%s; Blackout cannot declare this run clean."
+            % suffix)
     doc.setdefault("live_cuts", [])
     link_live(doc)
     doc["problems"] = explain_problems(doc)
     for cut in doc["live_cuts"]:
         if not cut["analysed"] or not cut["matching_calls"]:
             doc["incomplete"].append("Live cut after call %d%s lacks a matching analysed state."
-                                     % (cut["after_call"], " with timer wait" if cut["waited_for_timer"] else ""))
+                                     % (cut["after_call"], cut_timing(cut)))
         if cut["ack_differences"]:
             doc["incomplete"].append("Live cut after call %d observed different acknowledgments (%s)."
                                      % (cut["after_call"], ", ".join(cut["ack_differences"])))

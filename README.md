@@ -8,6 +8,11 @@ recovery leaves the application ready to work again. You supply the workload, th
 command, and the checks. Blackout reconstructs the possible disk states for the recorded
 workload, boots QNX on each one, and shows which checks fail and how to replay them.
 
+Blackout is for engineers who own stored data on a QNX device, such as a vehicle unit, an
+industrial gateway, a medical monitor or a meter. The usual test is to cut the power and see
+that the device boots and the application starts. That test cannot see data that is readable
+but wrong, and a cut made by hand rarely lands between the two writes that matter.
+
 Run Blackout from this repository on a Linux development machine or local CI runner. Its test
 helper runs inside the guest. Ship your normal QNX application build to production.
 
@@ -15,7 +20,14 @@ QNX Global Hackathon entry in **Developer Tooling & Host Tools**.
 
 [Quick start](#quick-start) · [Test your own application](#test-your-own-application) ·
 [QNX codelab](docs/CODELAB.md) · [Share a report](#reports-and-replay) · [QNX evidence](docs/QNX_USAGE.md) ·
-[Validation on QNX](docs/VALIDATION.md)
+[Validation on QNX](docs/VALIDATION.md) · [Troubleshooting](#troubleshooting)
+
+<a href="docs/img/report.png"><img src="docs/img/report.png" width="720" alt="Blackout report for the buggy prepaid meter scenario. A timeline shows each file-changing call and two rules. The power cut after call 2 is selected and both rules fail there. Below it are the calls around that point, the recovery output, the failing checks and a replay command."></a>
+
+The report for the buggy [prepaid meter](demos/meterd/) scenario. Each column is the disk
+a power cut would leave after that call. The selected column shows the calls around the cut,
+what recovery printed, which checks failed, and the command that boots QNX on that disk.
+[Before-and-after comparison](docs/img/compare.png)
 
 ## What you can test
 
@@ -66,8 +78,52 @@ on x86_64 in QEMU, built with `qcc` 12.2.0 using `-Vgcc_ntox86_64`.
    `runs/<scenario-name>/report.html`. A repeat run gets a new directory. Use `--out`
    to choose an empty output directory.
 
-You can also open a bundled [example report](docs/demo-report/meter-buggy.html) or
-[before-and-after comparison](docs/demo-report/meter-compare.html) directly in your browser.
+The first command prints its progress, then the findings and a replay command for each
+problem:
+
+```text
+  record: booting QNX 8.0 with a 64 MiB data disk logged on the host
+  record: formatting fs-qnx6, running setup, then the workload under libblackout.so
+  rebuild: 61 log entries (44 writes, 17 flushes); 9 disk states, 7 distinct
+  recover: booting a fresh QNX guest on each of 7 states, 4 at a time
+  confirm: 3 live power cut(s) to run
+  live cut: running the workload on a fresh QNX guest, to be stopped after call 8
+  live cut: running the workload on a fresh QNX guest, to be stopped after call 7
+  live cut: QEMU killed; booting a fresh QNX guest on the disk it left
+  live cut: QEMU killed; booting a fresh QNX guest on the disk it left
+  live cut: running the workload on a fresh QNX guest, to be stopped after call 4
+  live cut: waiting for the periodic snapshot
+  live cut: QEMU killed; booting a fresh QNX guest on the disk it left
+
+Blackout  gateway-config-update
+  3 findings: a power cut can leave this program in a state that breaks its rules.
+  8 calls, 7 distinct disk states, 1 acknowledgment
+  Report runs/gateway-config-update/report.html
+
+  2 distinct problems behind the 3 findings:
+
+  Problem 1 · network and credentials are the same version
+    FAIL: network.conf is version 2 but credentials.conf is version 1
+    2 findings: 1 own-sync gap, 1 timer gap; 2 confirmed by a real power cut
+    First: own-sync gap.
+    The program's own sync at call 7 makes this state durable.
+    A power cut after call 7 through the end of the run comes back to it.
+    Confirmed by a real power cut. The virtual machine was killed right after call 7. A fresh QNX guest came back to this state.
+    ./bin/blackout replay runs/gateway-config-update 7
+
+  Acknowledged but not durable · an acknowledged configuration survives
+    FAIL: network.conf is version 2 but credentials.conf is version 1
+    The acknowledgment 'applied' went out after call 8.
+    A power cut after call 8 comes back to the state after call 7, where the rule fails.
+    Confirmed by a real power cut. The virtual machine was killed right after call 8. A fresh QNX guest came back to this state.
+    ./bin/blackout replay runs/gateway-config-update 7
+
+  See the report for all 3 findings.
+```
+
+The clone also bundles an [example report](docs/demo-report/meter-buggy.html) and a
+[before-and-after comparison](docs/demo-report/meter-compare.html). Open them from your
+file manager. GitHub shows these two links as HTML source.
 
 ## Test your own application
 
@@ -144,9 +200,16 @@ send the generated reports to your CI system. [QNX development licence](https://
 
 ## How Blackout checks power loss
 
-QNX's Power-Safe filesystem (`fs-qnx6`) comes back to a stable snapshot. An application's
-own sync can make a partly finished update durable, and the periodic snapshot can land
-between writes the app intended to make together.
+QNX's Power-Safe filesystem (`fs-qnx6`) comes back to a stable snapshot. A snapshot is made
+when a program calls `sync()` or `fsync()`, and on a periodic timer.
+[fs-qnx6.so in the QNX documentation](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/f/fs-qnx6.so.html)
+So an application's own sync can make a partly finished update durable, and the periodic
+snapshot can land between writes the app intended to make together.
+
+This defined behaviour is what makes the test possible. A cut can only come back to a
+snapshot, so the disks it can leave form a short list, and Blackout boots QNX on each one.
+The platform keeps the filesystem consistent. Blackout checks that the application built on
+it comes back correct too.
 
 Blackout records file-changing calls and output on QNX while QEMU logs block writes.
 During recording, it forces snapshots at eligible call boundaries and marks where they
@@ -155,7 +218,8 @@ boots a fresh QNX guest for each one. It runs your recovery command and judges t
 against the cut points that could reach each state. A live confirmation reruns the
 workload with snapshot forcing disabled and kills the virtual machine at the selected
 boundary. An acknowledgment finding requires that acknowledgment to appear before the
-live cut.
+live cut. If it requires an earlier periodic snapshot, Blackout pauses at that earlier
+call, waits for Power-Safe to report a clean filesystem, then resumes to the cut boundary.
 
 Findings can show that the app's own sync made a broken state durable, that an
 acknowledged operation failed its check after reboot, or that a periodic snapshot could
@@ -176,16 +240,33 @@ Run these with `./bin/blackout` from the repository root.
 | --- | --- |
 | `doctor [--json]` | Check the QNX SDK, cross-compiler, QEMU, KVM, guest image, and target build. |
 | `run SCENARIO [--out DIR] [--confirm] [-v]` | Record and check a workload. Optionally confirm findings with live cuts. |
-| `confirm RUN` | Attempt live cuts for findings that can be reproduced with one cut. |
-| `cut RUN --after K [--wait]` | Cut after workload call K. `--wait` gives the periodic snapshot time to land first. |
+| `confirm RUN` | Attempt live cuts, including acknowledgments that depend on an earlier periodic snapshot. |
+| `cut RUN --after K [--wait \| --snapshot-after S]` | Cut after workload call K. `--wait` waits at K. `--snapshot-after S` waits for Power-Safe to commit at the earlier call S and then resumes. |
 | `recovery-cut RUN STATE [--after K] [--wait] [--workload-cut T]` | List recovery calls on a rebuilt state, or cut after recovery call K. Supply T when the workload cut was later than the selected state. |
 | `replay RUN STATE [-c CMD]` | Boot on a saved call number, state ID, or recovery trial ID. Open a shell or run a command. |
 | `compare BASELINE CANDIDATE` | Generate a side-by-side HTML report. |
 | `gate BASELINE CANDIDATE` | Check for regressions or reduced coverage. |
 | `report RUN [-v]` | Refresh the HTML, JSON, and JUnit reports from a saved run. |
 
+## Troubleshooting
+
+Start with `./bin/blackout doctor`. It prints a `fix:` line under each failed check.
+
+| Symptom | What to do |
+| --- | --- |
+| `doctor` reports that `qcc`, the guest image, or the target build is missing | Source the SDK environment in the current shell. Run `./scripts/build-guest.sh`, then `make`, from the repository root. If the SDK is not at `~/qnx800`, export `QNX_BASE` first. |
+| The `blklogwrites` check fails | Run `qemu-system-x86_64 -drive format=help` and look for `blklogwrites`. Use a QEMU build that includes it. |
+| A guest does not start | Read `record/console.out` in the run directory, then try again with `-j 1`. |
+| `output directory already contains files` | Each run needs an empty directory. Pass a new `--out` path, which also keeps the earlier run. |
+| Blackout cannot open a scenario file or its binaries | Run `make` first. Paths under `files` are relative to the scenario file. |
+| The run is incomplete (exit status `3`) or an acknowledgment is missing | Open the report and read the recorded workload output. Check that the workload exits successfully, prints and flushes the expected line, and matches the pattern under `acks`. |
+| Recovery or a check times out | Replay the state named in the report and run the same command by hand. If the application needs longer, set `timeout` in the scenario. |
+| `gate` prints `Scenario contracts differ` | Keep the workload, setup, recovery command, target, mount, disk size, acknowledgment patterns, rule commands, and retry settings the same in both runs. The application binaries can differ. |
+| A shared report opens, but replay cannot find the disk | Copy the whole run directory and build the QNX guest locally. Run `./bin/blackout report` on the moved directory to refresh its replay commands. |
+
 ## Validation and source
 
+- Read the [release notes](CHANGELOG.md) for what this version includes.
 - Build the standalone [web usage guide](site/README.md) for local preview or AWS Amplify.
 - Run `make test` for the host unit tests. Run `./scripts/validate.sh` to reproduce the
   bundled scenarios on QNX and compare with the expected results. The validation record

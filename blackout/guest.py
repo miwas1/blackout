@@ -175,14 +175,19 @@ class Guest:
             raise
         return self
 
-    def _wait_ssh(self):
-        for _ in range(120):
+    def _wait_ssh(self, timeout=60.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             if not self.alive():
                 raise GuestError("QEMU exited while the guest was booting; see %s/console.out"
                                  % self.run_dir)
-            if subprocess.run(self._ssh(["true"]), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-                return
+            try:
+                if subprocess.run(self._ssh(["true"]), stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=6).returncode == 0:
+                    return
+            except subprocess.TimeoutExpired:
+                pass
             time.sleep(0.4)
         raise GuestError("the QNX guest did not answer on SSH; see %s/console.out" % self.run_dir)
 

@@ -26,7 +26,7 @@ repository root.
 
 ```sh
 node site/build.mjs
-python3 -m zipfile -c site/blackout-docs.zip site/dist/*
+(cd site/dist && python3 -m zipfile -c ../blackout-docs.zip .)
 ```
 
 In the Amplify console, choose **Create new app**, then **Deploy without Git**. Choose

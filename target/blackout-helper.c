@@ -15,6 +15,7 @@
  * command and each of its checks this way, so that one that never returns on a recovered
  * disk is reported instead of stopping the run.
  */
+#include <devctl.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -22,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/dcmd_blk.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -54,6 +56,35 @@ static int settle(const char *mount, const char *markdev)
     }
     close(mfd);
     return 0;
+}
+
+/* Poll the Power-Safe dirty flag without asking the filesystem to commit. */
+static int wait_snapshot(const char *mount, int seconds)
+{
+    int fd = open(mount, O_RDONLY);
+    if (fd == -1) {
+        fprintf(stderr, "blackout-helper: open %s: %s\n", mount, strerror(errno));
+        return 1;
+    }
+    for (long waited_ms = 0;; waited_ms += 50) {
+        struct fs_fileflags flags = {0};
+        int status = devctl(fd, DCMD_FSYS_FILE_FLAGS, &flags, sizeof flags, NULL);
+        if (status != EOK) {
+            fprintf(stderr, "blackout-helper: read filesystem flags: %s\n", strerror(status));
+            close(fd);
+            return 1;
+        }
+        if (!(flags.bits[FS_FLAGS_GENERIC] & FS_FLAGS_DIRTY)) {
+            close(fd);
+            return 0;
+        }
+        if (waited_ms >= seconds * 1000L) {
+            fprintf(stderr, "blackout-helper: filesystem is still dirty after %d seconds\n", seconds);
+            close(fd);
+            return TIMED_OUT;
+        }
+        usleep(50000);
+    }
 }
 
 static int limit(int seconds, char **command)
@@ -94,9 +125,12 @@ int main(int argc, char **argv)
 {
     if (argc == 4 && strcmp(argv[1], "settle") == 0)
         return settle(argv[2], argv[3]);
+    if (argc == 4 && strcmp(argv[1], "wait-snapshot") == 0 && atoi(argv[3]) > 0)
+        return wait_snapshot(argv[2], atoi(argv[3]));
     if (argc >= 4 && strcmp(argv[1], "limit") == 0 && atoi(argv[2]) > 0)
         return limit(atoi(argv[2]), argv + 3);
     fprintf(stderr, "usage: blackout-helper settle <mount-point> <raw-marker-device>\n"
+                    "       blackout-helper wait-snapshot <mount-point> <seconds>\n"
                     "       blackout-helper limit <seconds> <command> [arguments]\n");
     return 2;
 }

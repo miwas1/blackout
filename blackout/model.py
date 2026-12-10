@@ -153,13 +153,17 @@ def judge(n_calls, states, sync_points, acks, rules, results, workload_status=0,
         f.first_cut = min(f.first_cut, first_cut)
         f.last_cut = max(f.last_cut, last_cut)
 
+    missing_rule_status = []
+
     def broken(rule, k):
         if not analysed(k):
             return False
-        outcome = results[states[k]]["rules"].get(rule.name)
-        if outcome is None:
-            return False
-        if "status" in outcome and outcome["status"] is None:
+        sid = states[k]
+        outcome = results[sid]["rules"].get(rule.name)
+        if outcome is None or ("status" in outcome and outcome["status"] is None):
+            entry = (rule.name, sid)
+            if entry not in missing_rule_status:
+                missing_rule_status.append(entry)
             return False
         return not outcome["ok"]
 
@@ -188,6 +192,11 @@ def judge(n_calls, states, sync_points, acks, rules, results, workload_status=0,
                         add(OWN_SYNC, rule, k, first, last, True)
                     else:
                         add(TIMER, rule, k, first, last, False)
+
+    for rule_name, sid in missing_rule_status:
+        msg = "rule %r did not produce an exit status on state %s" % (rule_name, sid)
+        verdict.notes.append(msg)
+        verdict.incomplete.append(msg)
 
     if retry_rules:
         unanalysed_retry = {}

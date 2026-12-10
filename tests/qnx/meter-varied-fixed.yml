@@ -1,0 +1,28 @@
+# Challenge test (Worked Example B6 / T3 L5): fixed build on varied parameters
+# (2500 + 17500 = 20000). Expected: exit 0, 0 findings across recovery and retry.
+name: qnx-meter-varied-fixed
+disk_size: 16M
+mount: /meter
+files:
+  meterd:   ../../build/qnx-x86_64/meterd-fixed
+  meterctl: ../../build/qnx-x86_64/meterctl
+setup:    meterd init --balance 2500
+workload: meterd recharge --token T99-8841 --amount 17500
+recover:  meterd recover
+retry:    meterd recharge --token T99-8841 --amount 17500
+retry_statuses:
+  - 0
+  - 1
+acks:
+  recharge-ok: 'RECHARGE OK'
+rules:
+  - name: token used implies balance credited
+    check: meterctl verify
+  - name: an acknowledged recharge survives
+    after_ack: recharge-ok
+    check: meterctl has-credit 20000
+retry_rules:
+  - name: retry leaves balance matching used tokens
+    check: meterctl verify
+  - name: retry leaves exactly one credit after reboot
+    check: meterctl credited-once 20000 T99-8841

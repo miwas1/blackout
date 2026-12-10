@@ -12,8 +12,9 @@ QCCFLAGS ?= -Vgcc_ntox86_64 -Wall -Wextra -O2
 OUT      := build/qnx-x86_64
 
 TARGETS := $(OUT)/libblackout.so $(OUT)/blackout-helper \
-           $(OUT)/meterd-buggy $(OUT)/meterd-fixed $(OUT)/meterctl \
-           $(OUT)/cfgupd-buggy $(OUT)/cfgupd-hold $(OUT)/cfgcheck
+           $(OUT)/meterd-buggy $(OUT)/meterd-fixed $(OUT)/meterd-dup $(OUT)/meterctl \
+           $(OUT)/cfgupd-buggy $(OUT)/cfgupd-hold $(OUT)/cfgcheck \
+           $(OUT)/mmap-writer
 
 .DEFAULT_GOAL := all
 include demos/usecases.mk
@@ -34,6 +35,12 @@ $(OUT)/meterd-buggy: demos/meterd/meterd.c demos/meterd/meter.h | $(OUT)
 
 $(OUT)/meterd-fixed: demos/meterd/meterd.c demos/meterd/meter.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -DMETER_FIXED -o $@ $<
+
+$(OUT)/meterd-dup: demos/meterd/meterd.c demos/meterd/meter.h | $(OUT)
+	$(QCC) $(QCCFLAGS) -DMETER_FIXED -DMETER_DUP_RETRY -o $@ $<
+
+$(OUT)/mmap-writer: tests/qnx/mmap_writer.c | $(OUT)
+	$(QCC) $(QCCFLAGS) -o $@ $<
 
 $(OUT)/meterctl: demos/meterd/meterctl.c demos/meterd/meter.h | $(OUT)
 	$(QCC) $(QCCFLAGS) -o $@ $<

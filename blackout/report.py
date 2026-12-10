@@ -4,7 +4,7 @@ import json
 import xml.etree.ElementTree as ET
 
 from . import __version__, model
-from .explain import (CLASS_BLURB, ack_label, call_label, cell_statuses, cut_range, finding_sentences,
+from .explain import (CLASS_BLURB, ack_label, call_label, cell_statuses, cut_range, cut_timing, finding_sentences,
                       headline, live_sentence, problem_counts, problems, replay_command)
 
 STATUS_WORDS = {
@@ -626,13 +626,11 @@ def render_html(doc, out_dir):
         w('<section class="card"><details><summary>Real power cuts run against this scenario (%d)'
           "</summary>" % len(doc["live_cuts"]))
         w('<p class="hint" style="margin-top:8px">Each of these ran the workload again on a fresh QNX '
-          "guest, stopped the program at one call, killed the virtual machine, and booted a new "
+          "guest, killed the virtual machine at the chosen call boundary, and booted a new "
           "guest on the disk that was left. Nothing in them is reconstructed.</p>")
         for cut in doc["live_cuts"]:
             t = cut["after_call"]
-            w("<h3>Power cut %s%s</h3>" % (_e(cut_range(t, t, n)),
-                                            ", after waiting past the snapshot period"
-                                            if cut["waited_for_timer"] else ""))
+            w("<h3>Power cut %s%s</h3>" % (_e(cut_range(t, t, n)), _e(cut_timing(cut))))
             w('<dl class="says"><dt>program had printed</dt><dd>%s</dd>'
               % _e(cut["program_output"].strip() or "(nothing)"))
             if not cut["analysed"]:

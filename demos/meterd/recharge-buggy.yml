@@ -9,6 +9,10 @@ files:
 setup:    meterd init --balance 10000
 workload: meterd recharge --token 4417-0092-5530 --amount 50000
 recover:  meterd recover
+retry:    meterd recharge --token 4417-0092-5530 --amount 50000
+retry_statuses:
+  - 0
+  - 1
 acks:
   recharge-ok: 'RECHARGE OK'        # regex on the program's output
 rules:
@@ -17,3 +21,8 @@ rules:
   - name: an acknowledged recharge survives
     after_ack: recharge-ok
     check: meterctl has-credit 60000
+retry_rules:
+  - name: retry leaves balance matching used tokens
+    check: meterctl verify
+  - name: retry leaves exactly one credit after reboot
+    check: meterctl credited-once 60000 4417-0092-5530

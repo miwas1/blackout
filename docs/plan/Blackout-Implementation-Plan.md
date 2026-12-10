@@ -1,3 +1,5 @@
+> **Archived pre-build draft (9 December 2026).** This document captures an earlier, larger architecture proposal (NBD disk service, FastAPI server, React UI, AI diagnosis) that was **not built**. Five ideas from this draft were adopted into the shipped engine; see [../DESIGN.md](../DESIGN.md) for the actual system as built and [../../NOTES/decisions.md](../../NOTES/decisions.md) for what was taken and omitted.
+
 # Blackout
 
 **Implementation plan for a QNX 8.0 power-loss testing platform**

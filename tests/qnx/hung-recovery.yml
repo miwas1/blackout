@@ -1,0 +1,21 @@
+# Challenge test (T3 L4 / Hold H3): recovery command hangs past timeout.
+# Expected: blackout-helper limit kills it at 3s and Blackout exits 1 with findings
+# (never exit 0).
+name: qnx-hung-recovery
+disk_size: 16M
+mount: /meter
+timeout: 3
+files:
+  meterd:   ../../build/qnx-x86_64/meterd-fixed
+  meterctl: ../../build/qnx-x86_64/meterctl
+setup:    meterd init --balance 10000
+workload: meterd recharge --token T-HUNG --amount 5000
+recover:  sleep 30
+acks:
+  recharge-ok: 'RECHARGE OK'
+rules:
+  - name: token used implies balance credited
+    check: meterctl verify
+  - name: an acknowledged recharge survives
+    after_ack: recharge-ok
+    check: meterctl has-credit 15000

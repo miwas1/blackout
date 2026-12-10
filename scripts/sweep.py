@@ -42,7 +42,8 @@ def sweep_one(run_dir, timer):
             json.dump(doc, f)
     with open(os.path.join(work, "results.json")) as f:
         doc = json.load(f)
-    done = {(c["after_call"], c["waited_for_timer"]) for c in doc.get("live_cuts", [])}
+    done = {(c["after_call"], c["waited_for_timer"]) for c in doc.get("live_cuts", [])
+            if c.get("snapshot_after") is None}
     failed = []
     for wait in ([False, True] if timer else [False]):
         for k in range(len(doc["calls"]) + 1):
@@ -59,7 +60,7 @@ def sweep_one(run_dir, timer):
 def summarise(work, failed=()):
     with open(os.path.join(work, "results.json")) as f:
         doc = json.load(f)
-    cuts = doc.get("live_cuts", [])
+    cuts = [c for c in doc.get("live_cuts", []) if c.get("snapshot_after") is None]
     rows = {"calls": len(doc["calls"]), "cuts": len(cuts), "plain": 0, "timer": 0,
             "exact": 0, "verdicts": 0, "outside": [], "not_analysed": [], "failed": list(failed)}
     for c in cuts:

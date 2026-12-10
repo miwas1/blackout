@@ -202,6 +202,35 @@ class DeveloperWorkflowTests(unittest.TestCase):
                 {"name": "accepted", "id": "b", "after_call": 5}]
         self.assertEqual(pipeline.applicable_rules(scn, acks, 3), rules[:2])
 
+    def test_shared_writable_mmap_marks_run_incomplete_and_fails_gate(self):
+        doc = sample_doc()
+        doc["events"] = [{"after_call": 1, "name": "mmap", "detail": "/meter/data.mdb len=4096"}]
+        pipeline.judge_doc(doc)
+        self.assertEqual(cli.exit_status(doc), 3)
+        self.assertTrue(any("shared memory map" in s and "/meter/data.mdb" in s for s in doc["incomplete"]))
+        self.assertIn("shared memory map", report.render_junit(doc, "runs/demo"))
+        self.assertIn("shared memory map", report.render_html(doc, "runs/demo"))
+        baseline = pipeline.judge_doc(sample_doc())
+        self.assertEqual(pipeline.check_regression(baseline, doc)[0], 3)
+
+    def test_gate_catches_hung_recovery_regression(self):
+        scn = scenario.Scenario(name="t", workload="w", recover="rec", timeout=5,
+                                rules=[scenario.Rule("balance holds", "meterctl verify")])
+        baseline = pipeline.judge_doc(sample_doc())
+        baseline["scenario"]["timeout"] = 5
+        candidate = pipeline.judge_doc(sample_doc())
+        candidate["scenario"]["timeout"] = 5
+        raw = (b"@@BLACKOUT chk 0\n@@BLACKOUT mount 0\n@@BLACKOUT recover 124\n"
+               b"@@BLACKOUT-FILE recover\ndid not finish within 5 seconds\n")
+        hung, _, _ = pipeline._parse_recovery_outcome(scn, raw)
+        candidate["states"]["bbbb2222cccc"] = hung
+        candidate["calls"][0]["state"] = "bbbb2222cccc"
+        pipeline.judge_doc(candidate)
+        self.assertEqual(cli.exit_status(candidate), 1)
+        rc, lines = pipeline.check_regression(baseline, candidate)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("balance holds" in line for line in lines))
+
 
 class CliAndExplainTests(unittest.TestCase):
     def test_multiple_own_syncs_and_incomplete_exit_status(self):

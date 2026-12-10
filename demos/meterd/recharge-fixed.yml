@@ -10,6 +10,9 @@ setup:    meterd init --balance 10000
 workload: meterd recharge --token 4417-0092-5530 --amount 50000
 recover:  meterd recover
 retry:    meterd recharge --token 4417-0092-5530 --amount 50000
+retry_statuses:
+  - 0
+  - 1
 acks:
   recharge-ok: 'RECHARGE OK'        # regex on the program's output
 rules:

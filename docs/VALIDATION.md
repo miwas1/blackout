@@ -119,6 +119,12 @@ python3 scripts/sweep.py --timer runs/alarm-audit-trail runs/alarm-audit-trail-f
 `scripts/validate.sh demos/alarm` runs one use case. `scripts/sweep.py` takes any saved runs;
 `--report` prints what earlier sweeps recorded without cutting anything.
 
+To reproduce the staged snapshot confirmation on the buggy app updater, run
+`./bin/blackout run demos/appupdate/install-buggy.yml --confirm`.
+The workload pauses after call 7 while Power-Safe commits an empty `app.bin`, then resumes.
+After call 11 the workload acknowledges the update and Blackout kills QEMU. On reboot the
+launcher still finds an empty file where the manifest expects 3000 bytes.
+
 ## What this shows and what it does not
 
 - It shows that Blackout's model, its reconstruction and real power cuts agree with each
@@ -126,7 +132,7 @@ python3 scripts/sweep.py --timer runs/alarm-audit-trail runs/alarm-audit-trail-f
 - The buggy and fixed builds of the five use cases were written by the same people as the
   tool, to have known answers. SQLite is the one program here that was not.
 - Every program is a single writer. Concurrent writers are outside the model.
-- An ack finding that also depends on the periodic snapshot has no single real cut, so those
-  findings are predicted and reconstructed but not confirmed by a cut.
+- The tables record the campaign before staged confirmation. The current `confirm` can wait
+  for a periodic snapshot at one call, resume the workload, and cut at a later acknowledgment.
 - The sweep compares outcomes, which is what the recovery command and the rule checks print.
   It does not compare disk images.

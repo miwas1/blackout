@@ -21,7 +21,8 @@
  *
  * It has a second mode for a real power cut. With BLACKOUT_CUT_BEFORE=n it forces nothing
  * and writes no markers; it only traces, and stops whichever process is about to make the
- * run's n-th file-changing call, for good, just before it. The host then kills the virtual
+ * run's n-th file-changing call, for good, just before it. The host can release an earlier
+ * pause after a periodic snapshot. It then kills the virtual
  * machine, so the disk is exactly what a power cut at that moment leaves. A process that
  * merely exits is never stopped: for a cut after the run's last call the host lets the
  * workload finish and kills the machine then.
@@ -32,6 +33,8 @@
  *   BLACKOUT_TRACE       file the trace is appended to; Blackout points the program's
  *                        stdout and stderr at the same file so output and calls are ordered
  *   BLACKOUT_CUT_BEFORE  cut mode: the number of the call to stop in front of
+ *   BLACKOUT_SNAPSHOT_BEFORE  optional earlier call to pause in front of
+ *   BLACKOUT_SNAPSHOT_RESUME  file on the guest system disk that releases the pause
  *
  * Trace line (tab separated, starts with byte 0x01):
  *   \001BO <pid> <seq> <kind> <name> <ret> <errno> <flags> <detail>
@@ -58,6 +61,7 @@
 #include <string.h>
 #include <sys/dcmd_blk.h>
 #include <sys/fs_qnx6.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
@@ -92,6 +96,7 @@ static int (*real_fsync)(int);
 static int (*real_fdatasync)(int);
 static void (*real_sync)(void);
 static int (*real_devctl)(int, int, void *, size_t, int *);
+static void *(*real_mmap)(void *, size_t, int, int, int, off_t);
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t setup_once = PTHREAD_ONCE_INIT;
@@ -109,6 +114,8 @@ static int holds;               /* snapshot holds this process has taken */
 static int committing_off;      /* snapshots disabled filesystem-wide by this process */
 static uint32_t pending;        /* last call made under a hold, still without a marker */
 static long cut_before;         /* cut mode: stop in front of this call number; 0 = record mode */
+static long snapshot_before;
+static const char *snapshot_resume;
 static const char *tracepath;
 static unsigned char fd_holds[MAXFD];
 static char fd_path[MAXFD][96];  /* path each descriptor on the filesystem was opened with */
@@ -131,6 +138,7 @@ static void bo_setup_impl(void)
     struct stat st;
     const char *root;
 
+    real_mmap = dlsym(RTLD_NEXT, "mmap");
     real_open = dlsym(RTLD_NEXT, "open");
     real_openat = dlsym(RTLD_NEXT, "openat");
     real_creat = dlsym(RTLD_NEXT, "creat");
@@ -169,6 +177,9 @@ static void bo_setup_impl(void)
         tracefd = private_fd(real_open(tracepath, O_WRONLY | O_CREAT | O_APPEND, 0644));
     if (getenv("BLACKOUT_CUT_BEFORE"))
         cut_before = atol(getenv("BLACKOUT_CUT_BEFORE"));
+    if (getenv("BLACKOUT_SNAPSHOT_BEFORE"))
+        snapshot_before = atol(getenv("BLACKOUT_SNAPSHOT_BEFORE"));
+    snapshot_resume = getenv("BLACKOUT_SNAPSHOT_RESUME");
     if (getenv("BLACKOUT_MARKDEV"))
         markfd = private_fd(real_open(getenv("BLACKOUT_MARKDEV"), O_WRONLY | O_SYNC));
     enabled = rootfd >= 0 && tracefd >= 0;
@@ -285,12 +296,23 @@ static long calls_so_far(void)
 static void emit(char kind, uint32_t id, const char *name, long ret, int err, const char *flags,
                  const char *detail);
 
-/* Cut mode, called with the lock held just before a call that will be traced: if that call
- * would be number cut_before, say so in the trace and stop here for good. */
+/* Cut mode, called with the lock held just before a call that will be traced. */
 static void maybe_cut(void)
 {
     char detail[48];
-    if (!cut_before || calls_so_far() + 1 != cut_before)
+    if (!cut_before)
+        return;
+    int saved_errno = errno;
+    long next = calls_so_far() + 1;
+    if (next == snapshot_before && snapshot_resume && access(snapshot_resume, F_OK) != 0) {
+        snprintf(detail, sizeof detail, "before call %ld", next);
+        emit('E', ++seq, "snapshot_pause", 0, 0, "", detail);
+        while (access(snapshot_resume, F_OK) != 0)
+            usleep(20000);
+        emit('E', ++seq, "snapshot_resume", 0, 0, "", detail);
+    }
+    errno = saved_errno;
+    if (next != cut_before)
         return;
     snprintf(detail, sizeof detail, "before call %ld", cut_before);
     emit('E', ++seq, "cut", 0, 0, "", detail);
@@ -887,6 +909,28 @@ int dup2(int oldfd, int newfd)
             if (!held())
                 released("dup2");
         }
+    }
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+/* Shared writable memory maps on the filesystem under test bypass write() syscalls.
+ * Record an event so the host refuses to declare the run clean (exit status 3). */
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
+{
+    if (!real_mmap)
+        real_mmap = dlsym(RTLD_NEXT, "mmap");
+    bo_setup();
+    if (!active || fd < 0 || !(flags & MAP_SHARED) || !(prot & PROT_WRITE))
+        return real_mmap(addr, len, prot, flags, fd, off);
+    pthread_mutex_lock(&lock);
+    void *r = REAL(real_mmap(addr, len, prot, flags, fd, off));
+    int e = errno;
+    if (r != MAP_FAILED && fd_on_target(fd)) {
+        char detail[160];
+        snprintf(detail, sizeof detail, "%s len=%zu", fdname(fd), len);
+        emit('E', ++seq, "mmap", 0, 0, "", detail);
     }
     pthread_mutex_unlock(&lock);
     errno = e;
