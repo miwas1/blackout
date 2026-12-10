@@ -1,0 +1,22 @@
+# dnsmasq starting on a lease file of 120 valid leases and one expired one: it drops the
+# expired lease and rewrites the file. No DHCP client is involved.
+# oss/README.md, dnsmasq items 1 and 2.
+name: oss-dnsmasq-lease-rewrite
+disk_size: 64M
+mount: /dq
+files:
+  dnsmasq:           ../../build/oss/stage/x86_64/usr/bin/dnsmasq
+  dnsmasq-run.sh:    dnsmasq-run.sh
+  dnsmasq-starts.sh: dnsmasq-starts.sh
+  make-leases.sh:    make-leases.sh
+  fcheck:            ../../build/oss/tools/fcheck
+setup:    sh /data/blackout/bin/make-leases.sh /dq/leases expired
+workload: sh /data/blackout/bin/dnsmasq-run.sh term
+recover:  true
+acks:
+  running: 'BLK-RUNNING'
+rules:
+  - name: every unexpired lease that was in the file is still there
+    check: fcheck lines /dq/leases 2000000000 120
+  - name: dnsmasq starts on the recovered lease file
+    check: sh /data/blackout/bin/dnsmasq-starts.sh

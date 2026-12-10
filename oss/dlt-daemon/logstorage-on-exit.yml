@@ -1,0 +1,23 @@
+# The same with the strategy ON_DAEMON_EXIT, which keeps messages in memory and writes and
+# syncs them when the daemon exits. A control: nothing should be reported.
+name: oss-dlt-logstorage-on-exit
+disk_size: 64M
+mount: /dl
+files:
+  dlt-daemon:       ../../build/oss/stage/x86_64/usr/local/bin/dlt-daemon
+  dlt-example-user: ../../build/oss/stage/x86_64/usr/local/bin/dlt-example-user
+  dlt-control:      ../../build/oss/stage/x86_64/usr/local/bin/dlt-control
+  libdlt.so.2:      ../../build/oss/stage/x86_64/usr/local/lib/libdlt.so.2
+  dlt.conf:         dlt.conf
+  fcheck:           ../../build/oss/tools/fcheck
+  dlt-log.sh:       dlt-log.sh
+  logstorage.conf:  logstorage-on-exit.conf
+setup:    mkdir -p /dl/ls /dl/rt && cp /data/blackout/bin/logstorage.conf /dl/ls/dlt_logstorage.conf
+workload: sh /data/blackout/bin/dlt-log.sh
+recover:  true
+acks:
+  exited: 'BLK-EXITED'
+rules:
+  - name: every message logged before a clean exit is in the files
+    after_ack: exited
+    check: fcheck occurs hello 5 /dl/ls/ls_*.dlt

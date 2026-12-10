@@ -1,0 +1,26 @@
+# dlt-daemon storing its runtime configuration (dlt-control -o) over an earlier one.
+# oss/README.md, dlt-daemon items 2 and 3.
+name: oss-dlt-store-config
+disk_size: 64M
+mount: /dl
+files:
+  dlt-daemon:       ../../build/oss/stage/x86_64/usr/local/bin/dlt-daemon
+  dlt-example-user: ../../build/oss/stage/x86_64/usr/local/bin/dlt-example-user
+  dlt-control:      ../../build/oss/stage/x86_64/usr/local/bin/dlt-control
+  libdlt.so.2:      ../../build/oss/stage/x86_64/usr/local/lib/libdlt.so.2
+  dlt.conf:         dlt.conf
+  fcheck:           ../../build/oss/tools/fcheck
+  dlt-store.sh:     dlt-store.sh
+  old-app.cfg:      old-app.cfg
+  old-ctx.cfg:      old-ctx.cfg
+setup:    mkdir -p /dl/ls /dl/rt && cp /data/blackout/bin/old-app.cfg /dl/rt/dlt-runtime-application.cfg && cp /data/blackout/bin/old-ctx.cfg /dl/rt/dlt-runtime-context.cfg
+workload: sh /data/blackout/bin/dlt-store.sh
+recover:  true
+acks:
+  stored: 'BLK-STORED'
+rules:
+  - name: a context level stored earlier survives
+    check: fcheck has /dl/rt/dlt-runtime-context.cfg LOG:TEST:
+  - name: the stored log level is in the file
+    after_ack: stored
+    check: fcheck has /dl/rt/dlt-runtime-context.cfg LOG:TEST:6:

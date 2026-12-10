@@ -510,5 +510,77 @@
     "basis": "code"
    }
   }
+ },
+ "oss-dnsmasq-lease-rewrite": {
+  "project": "dnsmasq",
+  "rules": {
+   "every unexpired lease that was in the file is still there": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 1,
+    "basis": "code"
+   },
+   "dnsmasq starts on the recovered lease file": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-dnsmasq-pidfile": {
+  "project": "dnsmasq",
+  "rules": {
+   "once dnsmasq is running, its pid file names a process": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 8,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-dnsmasq-dumpfile": {
+  "project": "dnsmasq",
+  "rules": {
+   "dnsmasq starts after any cut": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 9,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-dlt-logstorage-on-msg": {
+  "project": "dlt-daemon",
+  "rules": {
+   "every message logged before a clean exit is in the files": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 1,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-dlt-logstorage-on-exit": {
+  "project": "dlt-daemon",
+  "rules": {
+   "every message logged before a clean exit is in the files": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-dlt-store-config": {
+  "project": "dlt-daemon",
+  "rules": {
+   "a context level stored earlier survives": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 3,
+    "basis": "code"
+   },
+   "the stored log level is in the file": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 2,
+    "basis": "code"
+   }
+  }
  }
 }

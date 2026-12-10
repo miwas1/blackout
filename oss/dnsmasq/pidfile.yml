@@ -1,0 +1,20 @@
+# dnsmasq writing its pid file at start, with nothing else to write afterwards.
+# oss/README.md, dnsmasq item 8.
+name: oss-dnsmasq-pidfile
+disk_size: 64M
+mount: /dq
+files:
+  dnsmasq:           ../../build/oss/stage/x86_64/usr/bin/dnsmasq
+  dnsmasq-run.sh:    dnsmasq-run.sh
+  dnsmasq-starts.sh: dnsmasq-starts.sh
+  make-leases.sh:    make-leases.sh
+  fcheck:            ../../build/oss/tools/fcheck
+setup:    sh /data/blackout/bin/make-leases.sh /dq/leases
+workload: sh /data/blackout/bin/dnsmasq-run.sh kill
+recover:  true
+acks:
+  running: 'BLK-RUNNING'
+rules:
+  - name: once dnsmasq is running, its pid file names a process
+    after_ack: running
+    check: fcheck nonempty /dq/dnsmasq.pid

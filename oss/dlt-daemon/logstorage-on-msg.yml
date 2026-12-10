@@ -1,0 +1,23 @@
+# dlt-daemon offline log storage with its default strategy, ON_MSG, then a clean daemon exit.
+# oss/README.md, dlt-daemon item 1.
+name: oss-dlt-logstorage-on-msg
+disk_size: 64M
+mount: /dl
+files:
+  dlt-daemon:       ../../build/oss/stage/x86_64/usr/local/bin/dlt-daemon
+  dlt-example-user: ../../build/oss/stage/x86_64/usr/local/bin/dlt-example-user
+  dlt-control:      ../../build/oss/stage/x86_64/usr/local/bin/dlt-control
+  libdlt.so.2:      ../../build/oss/stage/x86_64/usr/local/lib/libdlt.so.2
+  dlt.conf:         dlt.conf
+  fcheck:           ../../build/oss/tools/fcheck
+  dlt-log.sh:       dlt-log.sh
+  logstorage.conf:  logstorage-on-msg.conf
+setup:    mkdir -p /dl/ls /dl/rt && cp /data/blackout/bin/logstorage.conf /dl/ls/dlt_logstorage.conf
+workload: sh /data/blackout/bin/dlt-log.sh
+recover:  true
+acks:
+  exited: 'BLK-EXITED'
+rules:
+  - name: every message logged before a clean exit is in the files
+    after_ack: exited
+    check: fcheck occurs hello 5 /dl/ls/ls_*.dlt

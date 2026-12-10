@@ -1,0 +1,19 @@
+# dnsmasq creating its packet dump file (--dumpfile) on first start.
+# oss/README.md, dnsmasq item 9.
+name: oss-dnsmasq-dumpfile
+disk_size: 64M
+mount: /dq
+files:
+  dnsmasq:           ../../build/oss/stage/x86_64/usr/bin/dnsmasq
+  dnsmasq-run.sh:    dnsmasq-run.sh
+  dnsmasq-starts.sh: dnsmasq-starts.sh
+  make-leases.sh:    make-leases.sh
+  fcheck:            ../../build/oss/tools/fcheck
+setup:    sh /data/blackout/bin/make-leases.sh /dq/leases
+workload: sh /data/blackout/bin/dnsmasq-run.sh kill --dumpfile=/dq/packets.pcap --dumpmask=0xffff
+recover:  true
+acks:
+  running: 'BLK-RUNNING'
+rules:
+  - name: dnsmasq starts after any cut
+    check: sh /data/blackout/bin/dnsmasq-starts.sh --dumpfile=/dq/packets.pcap --dumpmask=0xffff
