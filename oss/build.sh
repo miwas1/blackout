@@ -43,7 +43,14 @@ build_lmdb() {
     $QCC -O2 -Wall -I"$src" -o "$OUT/lmdb/lmdbdrv" oss/lmdb/lmdbdrv.c "$OUT/lmdb/mdb.o" "$OUT/lmdb/midl.o"
 }
 
-for name in ${*:-flashdb lmdb}; do
+build_tools() {   # fcheck, the file checker the scenarios without a checker of their own use
+    mkdir -p "$OUT/tools"
+    $QCC -O2 -Wall -o "$OUT/tools/fcheck" oss/tools/fcheck.c
+}
+
+build_vim() { port vim; }
+
+for name in ${*:-tools flashdb lmdb vim}; do
     echo "building $name"
     "build_$(echo "$name" | tr '-' '_')"
 done
