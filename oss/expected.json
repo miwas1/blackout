@@ -582,5 +582,16 @@
     "basis": "code"
    }
   }
+ },
+ "oss-dlt-rotation": {
+  "project": "dlt-daemon",
+  "rules": {
+   "never more than two log files are kept": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 6,
+    "basis": "run"
+   }
+  }
  }
 }

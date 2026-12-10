@@ -1,0 +1,22 @@
+# dlt-daemon offline log storage rotating through small files and deleting the oldest, which
+# it does with remove(). oss/README.md, dlt-daemon item 6.
+name: oss-dlt-rotation
+disk_size: 64M
+mount: /dl
+files:
+  dlt-daemon:       ../../build/oss/stage/x86_64/usr/local/bin/dlt-daemon
+  dlt-example-user: ../../build/oss/stage/x86_64/usr/local/bin/dlt-example-user
+  dlt-control:      ../../build/oss/stage/x86_64/usr/local/bin/dlt-control
+  libdlt.so.2:      ../../build/oss/stage/x86_64/usr/local/lib/libdlt.so.2
+  dlt.conf:         dlt.conf
+  fcheck:           ../../build/oss/tools/fcheck
+  dlt-log.sh:       dlt-log.sh
+  logstorage.conf:  logstorage-rotate.conf
+setup:    mkdir -p /dl/ls /dl/rt && cp /data/blackout/bin/logstorage.conf /dl/ls/dlt_logstorage.conf
+workload: sh /data/blackout/bin/dlt-log.sh 20
+recover:  true
+acks:
+  exited: 'BLK-EXITED'
+rules:
+  - name: never more than two log files are kept
+    check: test $(ls /dl/ls/ls_*.dlt 2>/dev/null | wc -l) -le 2
