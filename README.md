@@ -212,6 +212,53 @@ accounts inside one transaction, in SQLite's default rollback-journal mode, and 
 So a team that ships SQLite with its default settings and tells a user "saved" when `COMMIT`
 returns can see this in a report before it happens in the field.
 
+## Blackout tested against known answers
+
+A tool that reports bugs has to be shown to report the right ones. Five use cases were built
+for that, each a small single-writer QNX program in a buggy and a fixed build. All data is
+synthetic.
+
+| Use case | The window the buggy build leaves open | What must hold after reboot |
+| --- | --- | --- |
+| Industrial gateway configuration update ([demos/config/](demos/config/)) | The first of two matching files is replaced; power is lost before the second is. | Both files are the same version. |
+| Vehicle infotainment app update ([demos/appupdate/](demos/appupdate/)) | The active-version pointer is switched while the new bundle is still being written. | The launcher can start a complete version, old or new. |
+| Vehicle diagnostic log rotation ([demos/diaglog/](demos/diaglog/)) | The active log is renamed to a segment, and logging continues before the index names it. | Every event reported as saved is readable, in order, exactly once. |
+| Gateway offline telemetry queue ([demos/tqueue/](demos/tqueue/)) | A reading is acknowledged before the queue metadata that makes it visible is committed. | Every accepted reading is queued for upload, none missing, none twice. |
+| Patient monitor alarm audit trail ([demos/alarm/](demos/alarm/)) | The displayed status is saved and reported before the audit record is committed. | A displayed acknowledgment has its audit record. |
+
+For the last four, the findings Blackout should report were worked out by hand from each
+program's call sequence and committed to [demos/expected.json](demos/expected.json) before
+the program was first run. Blackout then ran every scenario on QNX, and `blackout confirm`
+cut the power for real at every finding that a single cut can show.
+
+<!-- results:start -->
+| Scenario | Calls | Disk states (distinct) | Reachable pairs | Findings | Real power cuts | As predicted |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gateway-config-update` | 8 | 9 (7) | 19 | 1 own-sync gap, 1 acknowledged but not durable, 1 timer gap | 3 run, 3 findings confirmed | yes |
+| `gateway-config-update-fixed` | 5 | 3 (2) | 7 | none |  | yes |
+| `infotainment-app-update` | 11 | 12 (11) | 42 | 1 own-sync gap, 2 acknowledged but not durable, 2 timer gap | 4 run, 4 findings confirmed | yes |
+| `infotainment-app-update-fixed` | 16 | 17 (12) | 36 | none |  | yes |
+| `diagnostic-log-rotation` | 10 | 11 (7) | 23 | 1 own-sync gap, 3 acknowledged but not durable, 2 timer gap | 3 run, 4 findings confirmed | yes |
+| `diagnostic-log-rotation-fixed` | 11 | 12 (8) | 27 | none |  | yes |
+| `telemetry-queue` | 10 | 11 (7) | 19 | 5 acknowledged but not durable, 2 timer gap | 4 run, 4 findings confirmed | yes |
+| `telemetry-queue-fixed` | 8 | 9 (7) | 19 | none |  | yes |
+| `alarm-audit-trail` | 4 | 5 (3) | 7 | 1 own-sync gap, 1 acknowledged but not durable, 1 timer gap | 2 run, 3 findings confirmed | yes |
+| `alarm-audit-trail-fixed` | 4 | 5 (3) | 7 | none |  | yes |
+| **Total** | | | | **24 findings** | **16 run, 18 findings confirmed** | |
+<!-- results:end -->
+
+`./scripts/validate.sh` reproduces this table: it runs every scenario, cuts the power, and
+compares the outcome with `demos/expected.json`. `scripts/validate.py --update` writes the
+table from the saved runs. [docs/VALIDATION.md](docs/VALIDATION.md) has the same check for
+all fifteen scenarios, the meter and SQLite included.
+
+`blackout confirm` cuts the power only where a finding says something breaks.
+`scripts/sweep.py` cuts it after every call of every scenario, once at once and once after
+the snapshot period has passed, and checks that what the next boot finds is one of the disk
+states the model allows for a cut at that point. Across the fifteen scenarios that was 330
+real power cuts, and all 330 came back to an allowed state. The table for each scenario is in
+[docs/VALIDATION.md](docs/VALIDATION.md).
+
 ## Quick start
 
 1. **Get QNX SDP 8.0.** It is free for non-commercial use through
@@ -317,6 +364,7 @@ function, including the Power-Safe snapshot hold (`DCMD_FSYS_FILE_FLAGS`,
 | --- | --- |
 | [docs/DESIGN.md](docs/DESIGN.md) | The design as built: model, pipeline, real power cuts, formats, limits. |
 | [docs/QNX_USAGE.md](docs/QNX_USAGE.md) | Each QNX-specific mechanism mapped to its file and function. |
+| [docs/VALIDATION.md](docs/VALIDATION.md) | How Blackout itself is tested: use cases with known answers, predictions written first, real power cuts. |
 | [docs/HACKATHON.md](docs/HACKATHON.md) | What the hackathon's rules and licence say, and the submission checklist. |
 | [docs/BRIEF.md](docs/BRIEF.md) | The kickoff brief the engine follows, verbatim. |
 | [docs/plan/](docs/plan/) | An implementation plan and task backlog for a different, larger design. Five of its ideas were taken. |
@@ -331,8 +379,13 @@ blackout/             host side, Python 3 standard library only
 target/               libblackout.so and blackout-helper, C for QNX 8.0
 demos/meterd/         prepaid meter: meterd (buggy and fixed builds), meterctl, scenarios
 demos/config/         gateway configuration: cfgupd (buggy and hold builds), cfgcheck, scenarios
+demos/appupdate/      infotainment app update: appupd (buggy and fixed builds), applaunch, scenarios
+demos/diaglog/        diagnostic log rotation: diaglog (buggy and fixed builds), diagread, scenarios
+demos/tqueue/         offline telemetry queue: tqueue (buggy and fixed builds), tqcheck, scenarios
+demos/alarm/          alarm audit trail: alarmd (buggy and fixed builds), alarmcheck, scenarios
+demos/expected.json   what Blackout should report for every scenario
 demos/sqlite/         ledger on upstream SQLite: fetch script, program, three scenarios
-scripts/              check-env.sh, build-guest.sh, run-demos.sh
+scripts/              check-env.sh, build-guest.sh, run-demos.sh, validate.sh, validate.py
 tests/                Linux-only unit tests of the host logic
 docs/                 design, QNX usage map, hackathon notes, brief, plan
 NOTES/                environment evidence and the decisions log
