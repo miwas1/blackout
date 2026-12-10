@@ -35,14 +35,20 @@
  *
  * Geometry: 256-byte sectors (FlashDB erases a sector with one write per 32 bytes, so small
  * sectors keep a run short); 4 sectors for the key-value database, 3 for the time series.
+ * Every command gives FlashDB 20 seconds. If a call into the library has not returned by
+ * then, the driver prints a FAIL line and exits 1, so that a start-up that never finishes on
+ * a recovered disk is reported instead of hanging the run.
  * Exit status: 0 the command succeeded or the check holds, 1 it does not, 2 usage.
  */
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <flashdb.h>
+
+#define TIME_LIMIT 20
 
 #define SEC_SIZE 256
 #define KV_SECTORS 4
@@ -372,9 +378,20 @@ static int ts_main(const char *dir, int argc, char **argv)
     return 2;
 }
 
+static void out_of_time(int sig)
+{
+    static const char msg[] = "FAIL: FlashDB did not return within 20 seconds\n";
+    (void)sig;
+    if (write(STDOUT_FILENO, msg, sizeof msg - 1) < 0) {
+    }
+    _exit(1);
+}
+
 int main(int argc, char **argv)
 {
     int status = 2;
+    signal(SIGALRM, out_of_time);
+    alarm(TIME_LIMIT);
     if (argc >= 4 && strcmp(argv[2], "kv") == 0) {
         status = kv_main(argv[1], argc - 3, argv + 3);
         fdb_kvdb_deinit(&kvdb);
