@@ -13,7 +13,7 @@ make -s || exit 1
 
 dirs="${*:-demos/meterd demos/config demos/appupdate demos/diaglog demos/tqueue demos/alarm demos/sqlite}"
 mkdir -p runs
-: > runs/validate.codes
+run_root=$(mktemp -d runs/validation-XXXXXX) || exit 1
 names=""
 for dir in $dirs; do
     if [ "$dir" = demos/sqlite ]; then
@@ -24,13 +24,12 @@ for dir in $dirs; do
     for scenario in "$dir"/*.yml; do
         name=$(sed -n 's/^name:[[:space:]]*//p' "$scenario")
         printf 'running %-34s' "$name"
-        ./bin/blackout run "$scenario" >/dev/null 2>runs/validate.err
+        ./bin/blackout run "$scenario" --out "$run_root/$name" --confirm >/dev/null 2>"$run_root/validate.err"
         code=$?
-        echo "$name $code" >> runs/validate.codes
+        echo "$name $code" >> "$run_root/validate.codes"
         if [ "$code" -eq 2 ]; then
-            echo "did not run:"; cat runs/validate.err
+            echo "did not run:"; cat "$run_root/validate.err"
         elif [ "$code" -eq 1 ]; then
-            ./bin/blackout confirm "runs/$name" >/dev/null 2>>runs/validate.err
             echo "findings; real power cuts done"
         else
             echo "exit $code"
@@ -39,5 +38,6 @@ for dir in $dirs; do
     done
 done
 echo
+echo "Saved validation runs in $run_root"
 # shellcheck disable=SC2086
-python3 scripts/validate.py --codes runs/validate.codes $names
+python3 scripts/validate.py --runs "$run_root" --codes "$run_root/validate.codes" $names

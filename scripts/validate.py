@@ -6,7 +6,7 @@ class, how many real power cuts, and how many findings those cuts confirmed. Thi
 reads the saved runs in runs/ and prints one PASS or FAIL line per scenario. It boots
 nothing; scripts/validate.sh produces the runs.
 
-Usage: validate.py [--update FILE] [--codes FILE] [scenario-name ...]
+Usage: validate.py [--runs DIR] [--update FILE] [--codes FILE] [scenario-name ...]
        (default: every scenario in expected.json)
 
 With --codes FILE (lines of "<scenario-name> <status>", written by scripts/validate.sh) the
@@ -23,10 +23,11 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_RUNS = os.path.join(ROOT, "runs")
 
 
-def actual(name):
-    path = os.path.join(ROOT, "runs", name, "results.json")
+def actual(name, runs):
+    path = os.path.join(runs, name, "results.json")
     if not os.path.isfile(path):
         return None
     with open(path) as f:
@@ -56,12 +57,12 @@ CLASS_ORDER = ["own-sync gap", "acknowledged but not durable", "timer gap", "ret
                "broken before the workload"]
 
 
-def markdown_table(names, expected):
+def markdown_table(names, expected, runs):
     lines = ["| Scenario | Calls | Disk states (distinct) | Reachable pairs | Findings | Real power cuts | As predicted |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
     total = {"findings": 0, "real_cuts": 0, "confirmed": 0}
     for name in names:
-        got, want = actual(name), expected[name]
+        got, want = actual(name, runs), expected[name]
         if got is None:
             lines.append("| `%s` | not run | | | | | no |" % name)
             continue
@@ -96,12 +97,14 @@ def update_doc(path, table):
 def main(argv):
     with open(os.path.join(ROOT, "demos", "expected.json")) as f:
         expected = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
-    doc_path, codes = None, {}
-    while argv[:1] in (["--update"], ["--codes"]):
+    doc_path, codes, runs = None, {}, DEFAULT_RUNS
+    while argv[:1] in (["--update"], ["--codes"], ["--runs"]):
         if len(argv) < 2:
             raise SystemExit("%s needs a file name" % argv[0])
         if argv[0] == "--update":
             doc_path = argv[1]
+        elif argv[0] == "--runs":
+            runs = argv[1]
         else:
             with open(argv[1]) as f:
                 codes = {name: int(code) for name, code in (line.split() for line in f if line.strip())}
@@ -110,7 +113,7 @@ def main(argv):
     failed = 0
     for name in names:
         want = expected.get(name)
-        got = actual(name)
+        got = actual(name, runs)
         if want is None:
             print("FAIL  %-32s no expectation is written for it" % name)
             failed += 1
@@ -138,7 +141,7 @@ def main(argv):
     print()
     print("%d of %d scenarios match their expectation." % (len(names) - failed, len(names)))
     if doc_path:
-        update_doc(doc_path, markdown_table([n for n in names if n in expected], expected))
+        update_doc(doc_path, markdown_table([n for n in names if n in expected], expected, runs))
         print("results table in %s rewritten" % doc_path)
     return 1 if failed else 0
 

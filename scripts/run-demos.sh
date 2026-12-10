@@ -7,33 +7,41 @@ cd "$(dirname "$0")/.." || exit 1
 . "${QNX_BASE:-$HOME/qnx800}/qnxsdp-env.sh" >/dev/null
 make -s || exit 1
 
-scenarios="demos/meterd/recharge-buggy.yml demos/meterd/recharge-fixed.yml
-           demos/config/update-buggy.yml demos/config/update-fixed.yml"
+# Each entry is "<scenario>:<expected-exit-code>" so regressions (like a buggy demo
+# unexpectedly passing with exit 0) fail this script.
+scenarios="demos/meterd/recharge-buggy.yml:1 demos/meterd/recharge-fixed.yml:0
+           demos/config/update-buggy.yml:1 demos/config/update-fixed.yml:0"
 # The SQLite demo is optional: it needs the upstream source, which demos/sqlite/fetch.sh downloads.
 if [ -f demos/sqlite/vendor/sqlite3.c ]; then
     make -s sqlite || exit 1
-    scenarios="$scenarios demos/sqlite/ledger-sync-off.yml demos/sqlite/ledger-sync-full.yml
-               demos/sqlite/ledger-sync-extra.yml"
+    scenarios="$scenarios demos/sqlite/ledger-sync-off.yml:1 demos/sqlite/ledger-sync-full.yml:1
+               demos/sqlite/ledger-sync-extra.yml:0"
 else
     echo "(skipping the SQLite demo: run demos/sqlite/fetch.sh to include it)"
 fi
 
 mkdir -p runs
 status=0
-for scenario in $scenarios; do
-    ./bin/blackout run "$scenario" >/dev/null 2>runs/demo.err
-    code=$?
-    [ $code -eq 2 ] && { cat runs/demo.err; status=2; }
-    # For every finding that has one, really cut the power and see whether QNX comes back
-    # the way the reconstruction said.
+run_root=$(mktemp -d runs/demos-XXXXXX) || exit 1
+for entry in $scenarios; do
+    scenario="${entry%:*}"
+    expected="${entry##*:}"
     name=$(sed -n 's/^name:[[:space:]]*//p' "$scenario")
-    [ $code -eq 1 ] && ./bin/blackout confirm "runs/$name" >/dev/null 2>>runs/demo.err
-    python3 - "$scenario" "$code" <<'PY'
-import json, re, sys
+    ./bin/blackout run "$scenario" --out "$run_root/$name" --confirm >/dev/null 2>"$run_root/demo.err"
+    code=$?
+    if [ "$code" -eq 2 ]; then
+        cat "$run_root/demo.err"
+        status=2
+    elif [ "$code" -ne "$expected" ]; then
+        echo "ASSERTION FAILED: $scenario exited $code, expected $expected" >&2
+        [ "$status" -eq 0 ] && status=1
+    fi
+    python3 - "$scenario" "$code" "$run_root" <<'PY2'
+import json, os, re, sys
 scenario, code = sys.argv[1], sys.argv[2]
 name = re.search(r"^name:\s*(\S+)", open(scenario).read(), re.M).group(1)
 try:
-    d = json.load(open("runs/%s/results.json" % name))
+    d = json.load(open(os.path.join(run_root, name, "results.json")))
 except FileNotFoundError:
     print("%-34s did not run (exit %s)" % (name, code)); sys.exit()
 classes = {}
@@ -49,11 +57,11 @@ if cuts:
     confirmed = sum(1 for f in planned if f["live"]["status"] == "confirmed")
     print("%-34s real power cuts %d; findings confirmed by one: %d of %d that have a cut"
           % ("", len(cuts), confirmed, len(planned)))
-PY
+PY2
 done
 
 # Before-and-after pages for the two demos that have a buggy and a fixed build.
-./bin/blackout compare runs/prepaid-meter-recharge runs/prepaid-meter-recharge-fixed
-./bin/blackout compare runs/gateway-config-update runs/gateway-config-update-fixed
-rm -f runs/demo.err
+./bin/blackout compare "$run_root/prepaid-meter-recharge" "$run_root/prepaid-meter-recharge-fixed"
+./bin/blackout compare "$run_root/gateway-config-update" "$run_root/gateway-config-update-fixed"
+echo "Saved demo runs in $run_root"
 exit $status
