@@ -1,0 +1,17 @@
+# FlashDB key-value database, first start on an empty directory: format every sector, then
+# write the default keys. oss/README.md, FlashDB item 1.
+name: oss-flashdb-kv-first-start
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv
+setup:    mkdir -p /fdb/kv
+workload: fdbdrv /fdb kv open
+recover:  fdbdrv /fdb kv open; true
+acks:
+  opened: 'OK open'
+rules:
+  - name: the database opens
+    check: fdbdrv /fdb kv open
+  - name: every default key exists
+    check: fdbdrv /fdb kv defaults

@@ -1,0 +1,28 @@
+# FlashDB time-series database with all three sectors full: the next append rolls over onto
+# the oldest sector. oss/README.md, FlashDB items 3, 5 and 8.
+name: oss-flashdb-ts-rollover
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv
+setup:    mkdir -p /fdb/ts && fdbdrv /fdb ts fill 1 29
+workload: fdbdrv /fdb ts fill 30 32
+recover:  fdbdrv /fdb ts open; true
+acks:
+  append-30: 'OK append 30'
+  append-31: 'OK append 31'
+  append-32: 'OK append 32'
+rules:
+  - name: a record in a sector that is not being reused is still there
+    check: fdbdrv /fdb ts has 29
+  - name: acknowledged record 30 is still there
+    after_ack: append-30
+    check: fdbdrv /fdb ts has 30
+  - name: acknowledged record 31 is still there
+    after_ack: append-31
+    check: fdbdrv /fdb ts has 31
+  - name: acknowledged record 32 is still there
+    after_ack: append-32
+    check: fdbdrv /fdb ts has 32
+  - name: an append after recovery succeeds and reads back
+    check: fdbdrv /fdb ts probe

@@ -1,0 +1,15 @@
+# The same garbage collection, for an application that opens the database with "not
+# formatable" set (FDB_KVDB_CTRL_SET_NOT_FORMAT). oss/README.md, FlashDB item 10.
+name: oss-flashdb-kv-gc-noformat
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv
+setup:    mkdir -p /fdb/kv && fdbdrv /fdb kv open && fdbdrv /fdb kv set mode auto && fdbdrv /fdb kv count temp 1 9
+workload: fdbdrv /fdb kv count temp 10 12
+recover:  FDBDRV_NOT_FORMAT=1 fdbdrv /fdb kv open; true
+acks:
+  set-12: 'OK set temp=12'
+rules:
+  - name: the database opens when formatting is not allowed
+    check: FDBDRV_NOT_FORMAT=1 fdbdrv /fdb kv open

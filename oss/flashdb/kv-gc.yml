@@ -1,0 +1,32 @@
+# FlashDB key-value database: overwrites that fill a sector and trigger garbage collection.
+# A control: each record is copied and synced before its source is marked deleted.
+name: oss-flashdb-kv-gc
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv
+setup:    mkdir -p /fdb/kv && fdbdrv /fdb kv open && fdbdrv /fdb kv set mode auto && fdbdrv /fdb kv count temp 1 9
+workload: fdbdrv /fdb kv count temp 10 12
+recover:  fdbdrv /fdb kv open; true
+acks:
+  set-10: 'OK set temp=10'
+  set-11: 'OK set temp=11'
+  set-12: 'OK set temp=12'
+rules:
+  - name: the database opens
+    check: fdbdrv /fdb kv open
+  - name: the key never goes back before its last value
+    check: fdbdrv /fdb kv atleast temp 9
+  - name: keys that were not touched survive garbage collection
+    check: fdbdrv /fdb kv is mode auto
+  - name: the default keys survive garbage collection
+    check: fdbdrv /fdb kv defaults
+  - name: acknowledged value 10 is not lost
+    after_ack: set-10
+    check: fdbdrv /fdb kv atleast temp 10
+  - name: acknowledged value 11 is not lost
+    after_ack: set-11
+    check: fdbdrv /fdb kv atleast temp 11
+  - name: acknowledged value 12 is not lost
+    after_ack: set-12
+    check: fdbdrv /fdb kv atleast temp 12

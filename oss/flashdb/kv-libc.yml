@@ -1,0 +1,18 @@
+# FlashDB's stdio file variant (FDB_USING_FILE_LIBC_MODE), which flushes where the POSIX
+# variant syncs. oss/README.md, FlashDB item 9.
+name: oss-flashdb-kv-libc
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv-libc
+setup:    mkdir -p /fdb/kv && fdbdrv /fdb kv open && fdbdrv /fdb kv set temp 20
+workload: fdbdrv /fdb kv set temp 21
+recover:  fdbdrv /fdb kv open; true
+acks:
+  set-temp: 'OK set temp=21'
+rules:
+  - name: an overwritten key reads back as the old or the new value
+    check: fdbdrv /fdb kv oneof temp 20 21
+  - name: an acknowledged overwrite is there
+    after_ack: set-temp
+    check: fdbdrv /fdb kv is temp 21

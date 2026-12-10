@@ -1,0 +1,20 @@
+# FlashDB time-series database: fdb_tsl_clean with records in three sectors.
+# oss/README.md, FlashDB item 4.
+name: oss-flashdb-ts-clean
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv
+setup:    mkdir -p /fdb/ts && fdbdrv /fdb ts fill 1 25
+workload: fdbdrv /fdb ts clean
+recover:  fdbdrv /fdb ts open; true
+acks:
+  cleaned: 'OK clean'
+rules:
+  - name: after a clean, every old record or none
+    check: fdbdrv /fdb ts all-or-none 1 25
+  - name: an acknowledged clean leaves no old record
+    after_ack: cleaned
+    check: fdbdrv /fdb ts gone 1 25
+  - name: an append after recovery succeeds and reads back
+    check: fdbdrv /fdb ts probe

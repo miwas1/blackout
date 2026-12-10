@@ -1,0 +1,32 @@
+# FlashDB key-value database: overwrite a key, add a key, delete a key. These are controls:
+# FlashDB syncs the final status byte before each call returns, so nothing should be reported.
+name: oss-flashdb-kv-update
+disk_size: 64M
+mount: /fdb
+files:
+  fdbdrv: ../../build/oss/flashdb/fdbdrv
+setup:    mkdir -p /fdb/kv && fdbdrv /fdb kv open && fdbdrv /fdb kv set temp 20
+workload: fdbdrv /fdb kv set temp 21 && fdbdrv /fdb kv set mode auto && fdbdrv /fdb kv del password
+recover:  fdbdrv /fdb kv open; true
+acks:
+  set-temp: 'OK set temp=21'
+  set-mode: 'OK set mode=auto'
+  deleted:  'OK del password'
+rules:
+  - name: an overwritten key reads back as the old or the new value
+    check: fdbdrv /fdb kv oneof temp 20 21
+  - name: a new key is absent or complete
+    check: fdbdrv /fdb kv oneof mode - auto
+  - name: a key being deleted is intact or gone
+    check: fdbdrv /fdb kv oneof password 123456 -
+  - name: a key that was not touched keeps its value
+    check: fdbdrv /fdb kv is username armink
+  - name: an acknowledged overwrite is there
+    after_ack: set-temp
+    check: fdbdrv /fdb kv is temp 21
+  - name: an acknowledged new key is there
+    after_ack: set-mode
+    check: fdbdrv /fdb kv is mode auto
+  - name: an acknowledged delete stays deleted
+    after_ack: deleted
+    check: fdbdrv /fdb kv is password -
