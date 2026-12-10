@@ -6,6 +6,7 @@ This is the one description of how Blackout works today. The other documents fee
 | --- | --- |
 | [../README.md](../README.md) | The product page: what it does, results, quick start. |
 | [QNX_USAGE.md](QNX_USAGE.md) | Each QNX-specific mechanism mapped to its file and function. |
+| [VALIDATION.md](VALIDATION.md) | How Blackout itself is tested: use cases with known answers, predictions written first, real power cuts. |
 | [HACKATHON.md](HACKATHON.md) | What the hackathon's rules and licence say, and the submission checklist. |
 | [BRIEF.md](BRIEF.md) | The kickoff brief, verbatim. The engine follows it. |
 | [plan/](plan/) | The owner's implementation plan and task backlog: a different, larger design. Five of its ideas were taken; see the last section. |
@@ -142,6 +143,23 @@ the data after an entry is `nr_sectors` times the sector size.
 **A results directory** (`runs/<name>/`) holds `results.json`, `report.html`, `junit.xml`, the
 scenario's files, the recording (`record/`), one image per distinct state (`states/`), the
 recovery and replay working directories, and one directory per live cut (`live/`).
+
+## How it is tested
+
+`make test` covers the host logic with synthetic input on Linux. The tool as a whole is tested
+on real QNX guests against known answers: [../demos/expected.json](../demos/expected.json)
+says, for every scenario in `demos/`, the exit status, the findings of each class, the number
+of real power cuts and the number of findings those cuts confirm. `scripts/validate.sh` runs
+every scenario, cuts the power for every finding that has a cut, and has
+`scripts/validate.py` compare the saved runs with that file.
+
+`scripts/sweep.py` checks the model where it reports nothing as well. For a saved run it makes
+a real power cut after every call, once at once and once after the snapshot period has passed,
+and checks that each outcome is one of the states the model allows for a cut at that point. It
+loops over `blackout cut` on a copy of the run in `runs/sweep/`.
+
+[VALIDATION.md](VALIDATION.md) describes the use cases and holds both results tables, which
+`validate.py --update` and `sweep.py --update` write.
 
 ## Limits
 

@@ -13,6 +13,8 @@ Deadlines: submission closes 15 Dec 2026 20:00 Lagos (14:00 ET). Feature freeze 
 Where things go:
 
 - `docs/BRIEF.md`: the brief. `docs/DESIGN.md`: the design as built. `docs/QNX_USAGE.md`: the QNX mechanism map.
+- `docs/VALIDATION.md`: how Blackout itself is tested; its results table is written by `scripts/validate.py --update`.
+- `demos/expected.json`: what Blackout should report for every scenario. Write the expectation before the first run of a new scenario.
 - `docs/HACKATHON.md`: what the hackathon's rules and licence say, and the submission checklist.
 - `docs/plan/`: the owner's implementation plan and backlog, for a different design; the code follows the brief.
 - `NOTES/gates.md`: Phase 1 evidence (commands and raw output).
@@ -29,10 +31,14 @@ Commands (QNX SDP at `~/qnx800`, guest image in `guest/`, both outside git):
 - `./bin/blackout compare runs/<a> runs/<b>` writes one page showing two runs.
 - `make sqlite` builds the optional SQLite demo (run `demos/sqlite/fetch.sh` first).
 - `./scripts/run-demos.sh` runs all seven demo scenarios with their real power cuts; the README's numbers come from it.
+- `./scripts/validate.sh [demos/<dir> ...]` runs every scenario with its real power cuts and compares the result with `demos/expected.json`; `python3 scripts/validate.py` compares saved runs again without a guest.
+- `python3 scripts/sweep.py [--timer] runs/<name> ...` makes a real power cut after every call of saved runs and checks each outcome against the model.
 - `make test` runs the Linux-only unit tests of the host logic.
 
 Layout: `blackout/` host engine (Python, stdlib only), `target/` interposer and helper (C),
-`demos/` the three demos (meter, gateway config, SQLite ledger) and their scenarios.
+`demos/` the demo programs and their scenarios: meter, gateway config, app update, diagnostic
+log, telemetry queue, alarm audit (build rules for the last four in `demos/usecases.mk`) and
+the optional SQLite ledger.
 `NOTES/gates.md` is deliberately untracked (see `.gitignore`).
 Commit one functional piece at a time, naming files explicitly. When behaviour changes, update
 `docs/DESIGN.md`, `docs/QNX_USAGE.md` and the README in the same piece of work.
