@@ -42,11 +42,11 @@ the guest, stop and say so.
 
 - **FlashDB, time-series rollover.** When the newest sector fills, FlashDB marks the next
   sector "in use" and syncs that before any record is in it. On the disk a cut leaves right
-  there, no call into FlashDB returned within the driver's 20 seconds: not opening the
-  database, not reading it, not appending to it. Blackout reports it as an own-sync gap, and
-  a real power cut confirmed it. A cut a little earlier in the same rollover leaves a sector
-  without its magic, start-up then formats every sector, and the record acknowledged just
-  before is gone.
+  there, the database opens, but reading it back with `fdb_tsl_iter` does not end: it hands
+  out empty records until the driver's 20 seconds run out. Appending one record makes reading
+  work again. Blackout reports it as an own-sync gap, and a real power cut confirmed it. A cut
+  a little earlier in the same rollover leaves a sector without its magic, start-up then
+  formats every sector, and the record acknowledged just before is gone.
 - **FlashDB, first start and reset.** A first start that is cut part-way never writes the
   default keys, and a reset to defaults that is cut part-way leaves some old keys, no
   defaults, and nothing start-up objects to.
@@ -302,8 +302,8 @@ the guest, stop and say so.
 Each of these is a gap in the tool, found by pointing it at code we did not write.
 
 - **A recovery or check that never returns stops the whole run.** On the first rollover run,
-  FlashDB hung on one rebuilt disk, Blackout waited ten minutes and gave up, and no report
-  was written. The driver now limits itself to 20 seconds, which turned the hang into a
+  a read of FlashDB's time series never ended on one rebuilt disk, Blackout waited ten minutes
+  and gave up, and no report was written. The driver now limits itself to 20 seconds, which turned the hang into a
   finding. Blackout should set that limit itself and report the state.
 - **An acknowledgment that is the program's exit status cannot be shown by a real cut.** To
   cut right after the last call, Blackout holds the program at its exit, so the shell never
