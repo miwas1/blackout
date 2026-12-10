@@ -474,9 +474,11 @@ def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
     with open(local, "rb") as f:
         tr = trace.parse(f.read())
     if after_call is not None:
-        if reached != "PAUSED" or len(tr.calls) != after_call or not any(
-            e.name == "cut" for e in tr.events
-        ):
+        # The interposer stops whichever process is about to make call after_call + 1. If
+        # there is no such call, nothing is stopped and the workload runs to its end: that
+        # is the cut after the last call, taken the moment the workload has returned.
+        stopped = reached == "PAUSED" and any(e.name == "cut" for e in tr.events)
+        if len(tr.calls) != after_call or not (stopped or reached == "DONE"):
             raise PipelineError("cut after call %d was not reached (trace has %d calls)"
                                 % (after_call, len(tr.calls)))
         if wait_timer:
@@ -488,10 +490,12 @@ def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
 def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print):
     """A real power cut. Nothing is forced and nothing is reconstructed.
 
-    The workload runs under the interposer's cut mode, which stops the program right after
-    call `after_call`. With wait_timer the guest is then left alone for longer than the
-    filesystem's snapshot period, so the periodic snapshot lands on that point. QEMU is
-    killed, and a fresh guest reports what is on the disk the cut left.
+    The workload runs under the interposer's cut mode, which stops the process that is about
+    to make call `after_call` + 1. For a cut after the last call nothing is stopped; the
+    workload finishes, with whatever it says on the way out, and the cut comes then. With
+    wait_timer the guest is then left alone for longer than the filesystem's snapshot period,
+    so the periodic snapshot lands on that point. QEMU is killed, and a fresh guest reports
+    what is on the disk the cut left.
     """
     name = "after-%d%s" % (after_call, "-timer" if wait_timer else "")
     run = os.path.join(out_dir, "live", name)

@@ -20,10 +20,11 @@
  * its snapshot and marker when the hold is released.
  *
  * It has a second mode for a real power cut. With BLACKOUT_CUT_BEFORE=n it forces nothing
- * and writes no markers; it only traces, and stops the program for good just before the
- * run's n-th file-changing call (or when the program exits, if the run made n-1 calls).
- * The host then kills the virtual machine, so the disk is exactly what a power cut at that
- * moment leaves.
+ * and writes no markers; it only traces, and stops whichever process is about to make the
+ * run's n-th file-changing call, for good, just before it. The host then kills the virtual
+ * machine, so the disk is exactly what a power cut at that moment leaves. A process that
+ * merely exits is never stopped: for a cut after the run's last call the host lets the
+ * workload finish and kills the machine then.
  *
  * Environment:
  *   BLACKOUT_ROOT        mount point of the filesystem under test
@@ -37,6 +38,10 @@
  *   kind:  C = file-changing call (gets the next call number), E = event
  *   flags: S own sync   F snapshot forced   M marker written   H made under a hold
  *          f forced fsync failed            m marker write failed
+ *
+ * A library function that is wrapped here may itself call another wrapped function (creat
+ * calls open, remove calls unlink or rmdir). The inner call is passed straight through, so
+ * each call the program makes is traced once.
  *
  * Limits: calls are serialised per process, not across processes; writes through mmap
  * are not seen.
@@ -78,6 +83,11 @@ static int (*real_unlink)(const char *);
 static int (*real_mkdir)(const char *, mode_t);
 static int (*real_rmdir)(const char *);
 static int (*real_link)(const char *, const char *);
+static int (*real_remove)(const char *);
+static int (*real_renameat)(int, const char *, int, const char *);
+static int (*real_unlinkat)(int, const char *, int);
+static int (*real_mkdirat)(int, const char *, mode_t);
+static int (*real_symlink)(const char *, const char *);
 static int (*real_fsync)(int);
 static int (*real_fdatasync)(int);
 static void (*real_sync)(void);
@@ -85,7 +95,13 @@ static int (*real_devctl)(int, int, void *, size_t, int *);
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t setup_once = PTHREAD_ONCE_INIT;
-static int active;
+static int enabled;             /* set up and pointed at a filesystem under test */
+static __thread int inside;     /* this thread is inside a real call made by a wrapper */
+#define active (enabled && !inside)
+
+/* Make the real call for a wrapper. While it runs, wrapped functions that libc calls on
+ * its way are passed through untraced. */
+#define REAL(call) ({ inside++; __typeof__(call) real_result_ = (call); inside--; real_result_; })
 static dev_t rootdev;
 static int rootfd = -1, markfd = -1, tracefd = -1;
 static uint32_t seq;            /* per-process call and event counter */
@@ -133,6 +149,11 @@ static void bo_setup_impl(void)
     real_mkdir = dlsym(RTLD_NEXT, "mkdir");
     real_rmdir = dlsym(RTLD_NEXT, "rmdir");
     real_link = dlsym(RTLD_NEXT, "link");
+    real_remove = dlsym(RTLD_NEXT, "remove");
+    real_renameat = dlsym(RTLD_NEXT, "renameat");
+    real_unlinkat = dlsym(RTLD_NEXT, "unlinkat");
+    real_mkdirat = dlsym(RTLD_NEXT, "mkdirat");
+    real_symlink = dlsym(RTLD_NEXT, "symlink");
     real_fsync = dlsym(RTLD_NEXT, "fsync");
     real_fdatasync = dlsym(RTLD_NEXT, "fdatasync");
     real_sync = dlsym(RTLD_NEXT, "sync");
@@ -150,7 +171,7 @@ static void bo_setup_impl(void)
         cut_before = atol(getenv("BLACKOUT_CUT_BEFORE"));
     if (getenv("BLACKOUT_MARKDEV"))
         markfd = private_fd(real_open(getenv("BLACKOUT_MARKDEV"), O_WRONLY | O_SYNC));
-    active = rootfd >= 0 && tracefd >= 0;
+    enabled = rootfd >= 0 && tracefd >= 0;
 }
 
 static void bo_setup(void)
@@ -164,16 +185,6 @@ __attribute__((constructor)) static void bo_constructor(void)
 }
 
 static void maybe_cut(void);
-
-/* Cut mode: a cut after the run's last call takes effect when the program exits. */
-__attribute__((destructor)) static void bo_exit(void)
-{
-    if (active && cut_before) {
-        pthread_mutex_lock(&lock);
-        maybe_cut();
-        pthread_mutex_unlock(&lock);
-    }
-}
 
 static int ours(int fd)
 {
@@ -372,7 +383,7 @@ int open(const char *path, int oflag, ...)
     pthread_mutex_lock(&lock);
     if ((oflag & (O_CREAT | O_TRUNC)) && near_target(path))
         maybe_cut();
-    int fd = real_open(path, oflag, mode), e = errno;
+    int fd = REAL(real_open(path, oflag, mode)), e = errno;
     if (fd >= 0 && fd_on_target(fd)) {
         remember(fd, path);
         if (oflag & (O_CREAT | O_TRUNC))
@@ -399,7 +410,7 @@ int openat(int dirfd, const char *path, int oflag, ...)
     pthread_mutex_lock(&lock);
     if ((oflag & (O_CREAT | O_TRUNC)) && (near_target(path) || fd_on_target(dirfd)))
         maybe_cut();
-    int fd = real_openat(dirfd, path, oflag, mode), e = errno;
+    int fd = REAL(real_openat(dirfd, path, oflag, mode)), e = errno;
     if (fd >= 0 && fd_on_target(fd)) {
         remember(fd, path);
         if (oflag & (O_CREAT | O_TRUNC))
@@ -419,7 +430,7 @@ int creat(const char *path, mode_t mode)
     pthread_mutex_lock(&lock);
     if (near_target(path))
         maybe_cut();
-    int fd = real_creat(path, mode), e = errno;
+    int fd = REAL(real_creat(path, mode)), e = errno;
     if (fd >= 0 && fd_on_target(fd)) {
         remember(fd, path);
         record("creat", fd, 0, NORMAL, "%s", path);
@@ -438,7 +449,7 @@ FILE *fopen(const char *path, const char *mode)
     pthread_mutex_lock(&lock);
     if (strpbrk(mode, "wa") && near_target(path))
         maybe_cut();
-    FILE *fp = real_fopen(path, mode);
+    FILE *fp = REAL(real_fopen(path, mode));
     int e = errno;
     if (fp && fd_on_target(fileno(fp))) {
         remember(fileno(fp), path);
@@ -458,7 +469,7 @@ FILE *freopen(const char *path, const char *mode, FILE *stream)
     pthread_mutex_lock(&lock);
     if (strpbrk(mode, "wa") && near_target(path))
         maybe_cut();
-    FILE *fp = real_freopen(path, mode, stream);
+    FILE *fp = REAL(real_freopen(path, mode, stream));
     int e = errno;
     if (fp && fd_on_target(fileno(fp))) {
         remember(fileno(fp), path);
@@ -479,7 +490,7 @@ ssize_t write(int fd, const void *buf, size_t n)
         return real_write(fd, buf, n);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    ssize_t r = real_write(fd, buf, n);
+    ssize_t r = REAL(real_write(fd, buf, n));
     int e = errno;
     if (r >= 0)
         record("write", (long)r, 0, NORMAL, "%s bytes=%zu", fdname(fd), n);
@@ -495,7 +506,7 @@ ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)
         return real_pwrite(fd, buf, n, off);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    ssize_t r = real_pwrite(fd, buf, n, off);
+    ssize_t r = REAL(real_pwrite(fd, buf, n, off));
     int e = errno;
     if (r >= 0)
         record("pwrite", (long)r, 0, NORMAL, "%s bytes=%zu offset=%lld", fdname(fd), n,
@@ -512,7 +523,7 @@ ssize_t writev(int fd, const struct iovec *iov, int cnt)
         return real_writev(fd, iov, cnt);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    ssize_t r = real_writev(fd, iov, cnt);
+    ssize_t r = REAL(real_writev(fd, iov, cnt));
     int e = errno;
     if (r >= 0)
         record("writev", (long)r, 0, NORMAL, "%s parts=%d", fdname(fd), cnt);
@@ -528,7 +539,7 @@ int ftruncate(int fd, off_t len)
         return real_ftruncate(fd, len);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_ftruncate(fd, len), e = errno;
+    int r = REAL(real_ftruncate(fd, len)), e = errno;
     if (r == 0)
         record("ftruncate", r, 0, NORMAL, "%s length=%lld", fdname(fd), (long long)len);
     pthread_mutex_unlock(&lock);
@@ -543,7 +554,7 @@ int truncate(const char *path, off_t len)
         return real_truncate(path, len);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_truncate(path, len), e = errno;
+    int r = REAL(real_truncate(path, len)), e = errno;
     if (r == 0)
         record("truncate", r, 0, NORMAL, "%s length=%lld", path, (long long)len);
     pthread_mutex_unlock(&lock);
@@ -560,7 +571,7 @@ int rename(const char *from, const char *to)
         return real_rename(from, to);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_rename(from, to), e = errno;
+    int r = REAL(real_rename(from, to)), e = errno;
     if (r == 0)
         record("rename", r, 0, NORMAL, "%s -> %s", from, to);
     pthread_mutex_unlock(&lock);
@@ -575,7 +586,7 @@ int unlink(const char *path)
         return real_unlink(path);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_unlink(path), e = errno;
+    int r = REAL(real_unlink(path)), e = errno;
     if (r == 0)
         record("unlink", r, 0, NORMAL, "%s", path);
     pthread_mutex_unlock(&lock);
@@ -590,7 +601,7 @@ int rmdir(const char *path)
         return real_rmdir(path);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_rmdir(path), e = errno;
+    int r = REAL(real_rmdir(path)), e = errno;
     if (r == 0)
         record("rmdir", r, 0, NORMAL, "%s", path);
     pthread_mutex_unlock(&lock);
@@ -606,7 +617,7 @@ int mkdir(const char *path, mode_t mode)
     pthread_mutex_lock(&lock);
     if (near_target(path))
         maybe_cut();
-    int r = real_mkdir(path, mode), e = errno;
+    int r = REAL(real_mkdir(path, mode)), e = errno;
     if (r == 0 && path_on_target(path))
         record("mkdir", r, 0, NORMAL, "%s", path);
     pthread_mutex_unlock(&lock);
@@ -621,9 +632,99 @@ int link(const char *from, const char *to)
         return real_link(from, to);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_link(from, to), e = errno;
+    int r = REAL(real_link(from, to)), e = errno;
     if (r == 0)
         record("link", r, 0, NORMAL, "%s -> %s", from, to);
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+/* remove() deletes a file or an empty directory. */
+int remove(const char *path)
+{
+    bo_setup();
+    if (!path_on_target(path))
+        return real_remove(path);
+    pthread_mutex_lock(&lock);
+    maybe_cut();
+    int r = REAL(real_remove(path)), e = errno;
+    if (r == 0)
+        record("remove", r, 0, NORMAL, "%s", path);
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+/* Does a path given relative to a directory descriptor name something on the filesystem
+ * under test? */
+static int at_on_target(int dirfd, const char *path)
+{
+    if (!path)
+        return 0;
+    if (path[0] == '/' || dirfd == AT_FDCWD)
+        return path_on_target(path);
+    return fd_on_target(dirfd);
+}
+
+int renameat(int fromfd, const char *from, int tofd, const char *to)
+{
+    bo_setup();
+    if (!at_on_target(fromfd, from))
+        return real_renameat(fromfd, from, tofd, to);
+    pthread_mutex_lock(&lock);
+    maybe_cut();
+    int r = REAL(real_renameat(fromfd, from, tofd, to)), e = errno;
+    if (r == 0)
+        record("renameat", r, 0, NORMAL, "%s -> %s", from, to);
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+int unlinkat(int dirfd, const char *path, int flags)
+{
+    bo_setup();
+    if (!at_on_target(dirfd, path))
+        return real_unlinkat(dirfd, path, flags);
+    pthread_mutex_lock(&lock);
+    maybe_cut();
+    int r = REAL(real_unlinkat(dirfd, path, flags)), e = errno;
+    if (r == 0)
+        record("unlinkat", r, 0, NORMAL, "%s", path);
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+int mkdirat(int dirfd, const char *path, mode_t mode)
+{
+    bo_setup();
+    if (!active || !path)
+        return real_mkdirat(dirfd, path, mode);
+    int near = (path[0] == '/' || dirfd == AT_FDCWD) ? near_target(path) : fd_on_target(dirfd);
+    if (!near)
+        return real_mkdirat(dirfd, path, mode);
+    pthread_mutex_lock(&lock);
+    maybe_cut();
+    int r = REAL(real_mkdirat(dirfd, path, mode)), e = errno;
+    if (r == 0)
+        record("mkdirat", r, 0, NORMAL, "%s", path);
+    pthread_mutex_unlock(&lock);
+    errno = e;
+    return r;
+}
+
+int symlink(const char *target, const char *linkpath)
+{
+    bo_setup();
+    if (!near_target(linkpath))
+        return real_symlink(target, linkpath);
+    pthread_mutex_lock(&lock);
+    maybe_cut();
+    int r = REAL(real_symlink(target, linkpath)), e = errno;
+    if (r == 0)
+        record("symlink", r, 0, NORMAL, "%s -> %s", linkpath, target);
     pthread_mutex_unlock(&lock);
     errno = e;
     return r;
@@ -638,7 +739,7 @@ int fsync(int fd)
         return real_fsync(fd);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_fsync(fd), e = errno;
+    int r = REAL(real_fsync(fd)), e = errno;
     record("fsync", r, r ? e : 0, SYNC, "%s", fdname(fd));
     pthread_mutex_unlock(&lock);
     errno = e;
@@ -652,7 +753,7 @@ int fdatasync(int fd)
         return real_fdatasync(fd);
     pthread_mutex_lock(&lock);
     maybe_cut();
-    int r = real_fdatasync(fd), e = errno;
+    int r = REAL(real_fdatasync(fd)), e = errno;
     record("fdatasync", r, r ? e : 0, SYNC, "%s", fdname(fd));
     pthread_mutex_unlock(&lock);
     errno = e;
@@ -670,7 +771,9 @@ void sync(void)
     }
     pthread_mutex_lock(&lock);
     maybe_cut();
+    inside++;
     real_sync();
+    inside--;
     record("sync", 0, 0, NORMAL, "whole system");
     pthread_mutex_unlock(&lock);
 }
@@ -693,7 +796,7 @@ int devctl(int fd, int dcmd, void *data, size_t n, int *info)
     int want_commit = (ff->mask[FS_FLAGS_GENERIC] & FS_FLAGS_COMMITTING) != 0;
     int commit_on = (ff->bits[FS_FLAGS_GENERIC] & FS_FLAGS_COMMITTING) != 0;
     int was_held = held();
-    int r = real_devctl(fd, dcmd, data, n, info);
+    int r = REAL(real_devctl(fd, dcmd, data, n, info));
     if (r == EOK) {
         if (want_hold && hold_on) {
             holds++;
@@ -729,7 +832,7 @@ int close(int fd)
     pthread_mutex_lock(&lock);
     fd_path[fd][0] = '\0';
     int had_holds = fd_holds[fd];
-    int r = real_close(fd), e = errno;
+    int r = REAL(real_close(fd)), e = errno;
     if (had_holds) {
         holds -= had_holds;
         fd_holds[fd] = 0;
@@ -749,7 +852,7 @@ int dup(int oldfd)
     if (!active)
         return real_dup(oldfd);
     pthread_mutex_lock(&lock);
-    int r = real_dup(oldfd), e = errno;
+    int r = REAL(real_dup(oldfd)), e = errno;
     if (r >= 0 && r < MAXFD && oldfd >= 0 && oldfd < MAXFD && r != oldfd && fd_path[oldfd][0])
         memcpy(fd_path[r], fd_path[oldfd], sizeof fd_path[r]);
     pthread_mutex_unlock(&lock);
@@ -768,7 +871,7 @@ int dup2(int oldfd, int newfd)
         return real_dup2(oldfd, newfd);
     pthread_mutex_lock(&lock);
     int had_holds = (newfd >= 0 && newfd < MAXFD && newfd != oldfd) ? fd_holds[newfd] : 0;
-    int r = real_dup2(oldfd, newfd), e = errno;
+    int r = REAL(real_dup2(oldfd, newfd)), e = errno;
     if (r >= 0 && newfd != oldfd) {
         if (newfd >= 0 && newfd < MAXFD) {
             if (oldfd >= 0 && oldfd < MAXFD && fd_path[oldfd][0])
