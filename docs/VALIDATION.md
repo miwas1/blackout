@@ -24,8 +24,9 @@ For the four newest use cases (app update, log rotation, telemetry queue, alarm 
 predictions were committed before the programs were first run. `git log demos/expected.json`
 shows that commit ahead of the commits that add each program.
 
-The runs behind the tables below were made on 9 and 10 December 2026, on QNX SDP 8.0 guests
-under QEMU 10.2.1 with KVM.
+The runs behind the tables below were made on 10 December 2026, on QNX SDP 8.0 guests under
+QEMU 10.2.1 with KVM. They were repeated that day after the last change to the engine and the
+interposer, and the tables came out the same as from the runs before it.
 
 ## The use cases
 
