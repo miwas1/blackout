@@ -50,6 +50,19 @@ static void say(const char *fmt, ...)
         die("stdout");
 }
 
+static int parse_nonneg(const char *s, long long *out)
+{
+    char *end = NULL;
+    if (!s || !*s)
+        return -1;
+    errno = 0;
+    long long v = strtoll(s, &end, 10);
+    if (errno == ERANGE || end == s || *end != '\0' || v < 0)
+        return -1;
+    *out = v;
+    return 0;
+}
+
 static int cmd_init(long long opening)
 {
     char line[128], body[96];
@@ -119,15 +132,30 @@ static int replay_commits(struct meter_tokens *t, long long *balance)
 static int cmd_recharge(const char *token, long long amount)
 {
     struct meter_tokens t;
-    long long balance = 0;
+    long long balance = 0, next_balance = 0;
     char body[96], line[128];
 
     replay_commits(&t, &balance);
-    if (meter_token_used(&t, token)) {
-        say("TOKEN ALREADY USED %s\n", token);
-        return 1;
+    for (int i = 0; i < t.count; i++) {
+        if (strcmp(t.token[i], token) == 0) {
+            if (t.amount[i] == amount) {
+                say("RECHARGE OK token=%s credited=%lld balance=%lld (already applied)\n",
+                    token, amount, balance);
+                return 0;
+            }
+            say("TOKEN ALREADY USED %s (conflicting amount)\n", token);
+            return 1;
+        }
     }
-    balance += amount;
+    if (t.count >= METER_MAX_TOKENS) {
+        fprintf(stderr, "meterd: token ledger full (%d)\n", METER_MAX_TOKENS);
+        return 2;
+    }
+    if (__builtin_add_overflow(balance, amount, &next_balance)) {
+        fprintf(stderr, "meterd: balance overflow\n");
+        return 2;
+    }
+    balance = next_balance;
 
     /* One record carries the token and the new balance: they become durable together. */
     snprintf(body, sizeof body, "%s %lld %lld", token, amount, balance);
@@ -190,7 +218,12 @@ static int cmd_recharge(const char *token, long long amount)
     close(tfd);
 
     /* Step 2: store the new balance. */
-    balance += amount;
+    long long next_balance = 0;
+    if (__builtin_add_overflow(balance, amount, &next_balance)) {
+        fprintf(stderr, "meterd: balance overflow\n");
+        return 2;
+    }
+    balance = next_balance;
     n = snprintf(line, sizeof line, "%lld\n", balance);
     int bfd = open(meter_path("balance"), O_WRONLY | O_TRUNC);
     if (bfd == -1)
@@ -248,12 +281,19 @@ int main(int argc, char **argv)
         return 2;
     }
     for (int i = 2; i + 1 < argc; i += 2) {
-        if (strcmp(argv[i], "--token") == 0)
+        if (strcmp(argv[i], "--token") == 0) {
             token = argv[i + 1];
-        else if (strcmp(argv[i], "--amount") == 0)
-            amount = atoll(argv[i + 1]);
-        else if (strcmp(argv[i], "--balance") == 0)
-            opening = atoll(argv[i + 1]);
+        } else if (strcmp(argv[i], "--amount") == 0) {
+            if (parse_nonneg(argv[i + 1], &amount) != 0) {
+                fprintf(stderr, "meterd: invalid --amount\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--balance") == 0) {
+            if (parse_nonneg(argv[i + 1], &opening) != 0) {
+                fprintf(stderr, "meterd: invalid --balance\n");
+                return 2;
+            }
+        }
     }
     if (strcmp(argv[1], "init") == 0)
         return cmd_init(opening);
