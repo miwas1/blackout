@@ -27,6 +27,7 @@ from contextlib import contextmanager
 
 from . import disk, model, report, scenario, trace, wlog
 from .explain import ack_label
+from .explain import problems as explain_problems
 from .guest import GUEST_BIN, GUEST_DIR, ROOT, Guest, GuestError, GuestImage, logged_disk, plain_disk
 
 TAG = "@@BLACKOUT"
@@ -787,6 +788,7 @@ def judge_doc(doc):
         "Call %d could not be reconstructed (%s)." % (k, reason) for k, reason in sorted(missing.items())]
     doc.setdefault("live_cuts", [])
     link_live(doc)
+    doc["problems"] = explain_problems(doc)
     for cut in doc["live_cuts"]:
         if not cut["analysed"] or not cut["matching_calls"]:
             doc["incomplete"].append("Live cut after call %d%s lacks a matching analysed state."

@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 
 from . import __version__, model
 from .explain import (CLASS_BLURB, ack_label, call_label, cell_statuses, cut_range, finding_sentences,
-                      headline, live_sentence, replay_command)
+                      headline, live_sentence, problem_counts, problems, replay_command)
 
 STATUS_WORDS = {
     "ok": "holds",
@@ -399,9 +399,34 @@ def _legend(doc, cells):
     return h
 
 
+def _problems_card(doc):
+    """Above the finding cards: what went wrong, once each, with how many findings show it."""
+    groups = problems(doc)
+    if len(groups) >= len(doc["findings"]):
+        return []
+    h = ['<section class="card">']
+    w = h.append
+    w("<h2>%d distinct problem%s behind the %d findings</h2>"
+      % (len(groups), "" if len(groups) == 1 else "s", len(doc["findings"])))
+    w('<p class="blurb">A finding is one stretch of the run where a power cut breaks a rule. '
+      "One mistake in a program usually breaks the same rule in the same way over several "
+      "stretches. Each line below is one such mistake.</p>")
+    w("<ol>")
+    for group in groups:
+        first = group["findings"][0] + 1
+        w('<li><b>Rule &ldquo;%s&rdquo;</b>%s<br><span class="blurb">%d finding%s: %s. '
+          '<a href="#finding-%d">First: finding %d</a></span></li>'
+          % (_e(group["rule"]), " &mdash; " + _e(group["message"]) if group["message"] else "",
+             len(group["findings"]), "" if len(group["findings"]) == 1 else "s",
+             _e(problem_counts(group)), first, first))
+    w("</ol>")
+    w("</section>")
+    return h
+
+
 def _finding_card(f, i, n, out_dir, interactive):
     k = f["calls"][0]
-    h = ['<section class="card finding">']
+    h = ['<section class="card finding" id="finding-%d">' % i]
     w = h.append
     w('<span class="badge %s">%s%s</span>'
       % ("" if f["certain"] else "timer", _icon("x" if f["certain"] else "clock"), _e(f["class"])))
@@ -544,6 +569,7 @@ def render_html(doc, out_dir):
     for reason in incomplete:
         w('<p class="hint"><b>Incomplete</b> · %s</p>' % _e(reason))
     if findings:
+        h.extend(_problems_card(doc))
         w('<h2>Findings</h2>')
     for i, f in enumerate(findings, 1):
         if i == 6:

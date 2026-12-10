@@ -15,6 +15,41 @@ def finding(cls, calls, first, last, certain, ack=None, ack_after=None):
             "certain": certain, "ack": ack, "ack_after": ack_after}
 
 
+class Problems(unittest.TestCase):
+    """Findings grouped by the rule broken and what its check said."""
+
+    def doc(self):
+        def f(cls, rule, detail, status=None):
+            return {"class": cls, "rule": rule, "detail": detail,
+                    "live": {"status": status} if status else None}
+        return {"findings": [
+            f(model.OWN_SYNC, "defaults exist", "FAIL: key 'a' is missing\nmore", "confirmed"),
+            f(model.TIMER, "defaults exist", "FAIL: key 'a' is missing", "confirmed"),
+            f(model.TIMER, "defaults exist", "FAIL: key 'b' is missing", "not run"),
+            f(model.ACKED, "saved value is there", "FAIL: value is old"),
+            f(model.OWN_SYNC, "defaults exist", "FAIL: key 'a' is missing"),
+        ]}
+
+    def test_groups_by_rule_and_first_line_of_the_check(self):
+        groups = explain.problems(self.doc())
+        self.assertEqual([(g["rule"], g["message"], g["findings"]) for g in groups], [
+            ("defaults exist", "FAIL: key 'a' is missing", [0, 1, 4]),
+            ("defaults exist", "FAIL: key 'b' is missing", [2]),
+            ("saved value is there", "FAIL: value is old", [3]),
+        ])
+        self.assertEqual(groups[0]["classes"], {model.OWN_SYNC: 2, model.TIMER: 1})
+        self.assertEqual(groups[0]["confirmed"], 2)
+
+    def test_counts_sentence(self):
+        groups = explain.problems(self.doc())
+        self.assertEqual(explain.problem_counts(groups[0]),
+                         "2 own-sync gap, 1 timer gap; 2 confirmed by a real power cut")
+        self.assertEqual(explain.problem_counts(groups[2]), "1 acknowledged but not durable")
+
+    def test_no_findings_no_groups(self):
+        self.assertEqual(explain.problems({"findings": []}), [])
+
+
 class Wording(unittest.TestCase):
     def test_cut_range(self):
         self.assertEqual(explain.cut_range(0, 0, 5), "before the first call")

@@ -79,7 +79,7 @@ These are the gaps the runs exposed. They are small, and each already has its fa
   report show one problem with its cut points underneath; `results.json` keeps every finding
   and gains a `groups` list, so nothing that reads it today breaks.
 - **Where:** `blackout/explain.py`, `blackout/report.py`, `print_summary` in `blackout/cli.py`.
-- **Done when:** that scenario's summary says 1 problem at 37 cut points.
+- **Done when:** that scenario's summary names the mistake once instead of 37 times.
 - **Size:** half a day.
 
 ### 5. Writes through a memory map pass silently

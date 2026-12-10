@@ -78,7 +78,10 @@ The code is [blackout/model.py](../blackout/model.py). It is pure logic and has 
    the scenario's recovery command, then every rule. Several guests run at once. If the check
    or the mount fails, the state is "not analysed" and is left out of every verdict.
 4. **Judge.** Apply the model.
-5. **Report.** Write `report.html` (self-contained), `results.json` and `junit.xml`.
+5. **Report.** Write `report.html` (self-contained), `results.json` and `junit.xml`. The
+   summary and the report group findings that break the same rule with the same check
+   message into one problem, since one mistake usually shows as several findings;
+   `results.json` keeps every finding and lists the groups under `problems`.
 
 ### Real power cuts
 

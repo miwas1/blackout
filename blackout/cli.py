@@ -14,7 +14,7 @@ import tempfile
 
 from . import __version__, pipeline, scenario, wlog
 from .explain import (ack_label, call_label, cell_statuses, cut_range, finding_sentences,
-                      headline, live_sentence, replay_command)
+                      headline, live_sentence, problem_counts, problems, replay_command)
 from .guest import GuestError, GuestImage
 
 MARK = {"ok": "ok", "certain": "FAIL", "timer": "FAIL", "na": "-", "unknown": "?"}
@@ -68,18 +68,33 @@ def print_summary(doc, out=None, verbose=False):
         w("  Incomplete — " + reason)
     if doc["not_analysed"]:
         w("  States requiring investigation — %s" % ", ".join(doc["not_analysed"]))
-    findings = doc["findings"] if verbose else doc["findings"][:5]
-    for f in findings:
+    groups = problems(doc)
+    grouped = len(groups) < len(doc["findings"])
+    if grouped:
+        w("  %d distinct problem%s behind the %d findings:"
+          % (len(groups), "" if len(groups) == 1 else "s", len(doc["findings"])))
+    shown = groups if verbose else groups[:5]
+    for number, group in enumerate(shown, 1):
+        # One block for each thing that went wrong, told through the first finding that shows it.
+        f = doc["findings"][group["findings"][0]]
         w()
-        w("  %s · %s" % (f["class"].capitalize(), f["rule"]))
+        if len(group["findings"]) > 1:
+            w("  Problem %d · %s" % (number, group["rule"]))
+            if group["message"]:
+                w("    " + group["message"])
+            w("    %d findings: %s" % (len(group["findings"]), problem_counts(group)))
+            w("    First: %s." % f["class"])
+        else:
+            w("  %s · %s" % (f["class"].capitalize(), f["rule"]))
+            if f.get("detail"):
+                w("    " + f["detail"].splitlines()[0])
         for sentence in finding_sentences(f, n):
             w("    " + sentence)
-        if f.get("detail"):
-            w("    " + f["detail"].splitlines()[0])
         if live_sentence(f):
             w("    " + live_sentence(f))
         w("    " + replay_command(out_dir, f["calls"][0]))
-    if len(findings) < len(doc["findings"]):
+    if len(shown) < len(groups) or grouped:
+        w()
         w("  See the report for all %d findings." % len(doc["findings"]))
 
 

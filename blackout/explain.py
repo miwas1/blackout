@@ -113,6 +113,38 @@ def replay_command(out_dir, call):
     return shlex.join(["./bin/blackout", "replay", out_dir, str(call)])
 
 
+def problems(doc):
+    """The findings grouped by what went wrong: the rule that is broken and what its check said.
+
+    One mistake in a program usually shows up as several findings, because the program's own
+    syncs and the gaps between them alternate along the run and each stretch is a finding of
+    its own. A group lists its findings by their position in doc["findings"]."""
+    groups, where = [], {}
+    for i, f in enumerate(doc["findings"]):
+        message = (f.get("detail") or "").strip().splitlines()[0] if (f.get("detail") or "").strip() else ""
+        key = (f["rule"], message)
+        if key not in where:
+            where[key] = len(groups)
+            groups.append({"rule": f["rule"], "message": message, "findings": [], "classes": {},
+                           "confirmed": 0})
+        group = groups[where[key]]
+        group["findings"].append(i)
+        group["classes"][f["class"]] = group["classes"].get(f["class"], 0) + 1
+        if (f.get("live") or {}).get("status") == "confirmed":
+            group["confirmed"] += 1
+    return groups
+
+
+def problem_counts(group):
+    """"18 own-sync gap, 19 timer gap; 37 confirmed by a real power cut"."""
+    order = ["own-sync gap", "acknowledged but not durable", "timer gap"]
+    names = [c for c in order if c in group["classes"]] + sorted(c for c in group["classes"] if c not in order)
+    text = ", ".join("%d %s" % (group["classes"][c], c) for c in names)
+    if group["confirmed"]:
+        text += "; %d confirmed by a real power cut" % group["confirmed"]
+    return text
+
+
 def headline(doc):
     count = len(doc["findings"]) + sum(len(cut["violations"]) for cut in doc.get("recovery_cuts", []))
     incomplete = doc.get("incomplete") or []
