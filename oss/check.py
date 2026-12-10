@@ -35,6 +35,10 @@ def judge(doc, rule, want):
     classes = sorted({f["class"] for f in found})
     confirmed = sum(1 for f in found if (f.get("live") or {}).get("status") == "confirmed")
     cuts = sum(1 for f in found if (f.get("live") or {}).get("status") not in (None, "not run"))
+    statuses = {}
+    for f in found:
+        status = (f.get("live") or {}).get("status") if f.get("live") else "no single cut"
+        statuses[status] = statuses.get(status, 0) + 1
     if want["expect"] == "clean":
         verdict = "as predicted" if not found else "NOT predicted: reported"
     elif not found:
@@ -43,7 +47,8 @@ def judge(doc, rule, want):
         verdict = "found, other class"
     else:
         verdict = "as predicted"
-    return {"classes": classes, "count": len(found), "confirmed": confirmed, "cuts": cuts, "verdict": verdict}
+    return {"classes": classes, "count": len(found), "confirmed": confirmed, "cuts": cuts,
+            "verdict": verdict, "statuses": statuses}
 
 
 def main(argv):
@@ -89,10 +94,43 @@ def main(argv):
     return 1 if bad else 0
 
 
+def summary_table(rows):
+    """One line per project: how the predictions and the real power cuts came out."""
+    order, totals = [], {}
+    for proj, name, _rule, _want, got, _calls, _states, _unanalysed in rows:
+        if proj not in totals:
+            order.append(proj)
+            totals[proj] = {"scenarios": set(), "rules": 0, "matched": 0, "findings": 0, "confirmed": 0,
+                            "ack missing": 0, "not run": 0, "no single cut": 0, "other": 0}
+        t = totals[proj]
+        t["scenarios"].add(name)
+        t["rules"] += 1
+        t["matched"] += got["verdict"] == "as predicted"
+        t["findings"] += got["count"]
+        for status, n in got["statuses"].items():
+            t[status if status in t else "other"] += n
+    lines = ["| Project | Scenarios | Rule predictions matched | Findings | Confirmed by a real cut | "
+             "Cut made, acknowledgment not reached | Cut could not be made | No single cut can show it | "
+             "Cut came back otherwise |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    grand = {}
+    for proj in order:
+        t = totals[proj]
+        lines.append("| %s | %d | %d of %d | %d | %d | %d | %d | %d | %d |" % (
+            proj, len(t["scenarios"]), t["matched"], t["rules"], t["findings"], t["confirmed"],
+            t["ack missing"], t["not run"], t["no single cut"], t["other"]))
+        for key, value in t.items():
+            grand[key] = grand.get(key, 0) + (len(value) if key == "scenarios" else value)
+    lines.append("| **Total** | **%d** | **%d of %d** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** |" % (
+        grand["scenarios"], grand["matched"], grand["rules"], grand["findings"], grand["confirmed"],
+        grand["ack missing"], grand["not run"], grand["no single cut"], grand["other"]))
+    return lines
+
+
 def write_markdown(path, rows):
     """Rewrite the part of a Markdown file between the oss-results markers."""
     start, end = "<!-- oss-results:start -->", "<!-- oss-results:end -->"
-    lines, project, scenario = [], None, None
+    lines, project, scenario = summary_table(rows), None, None
     for proj, name, rule, want, got, calls, states, unanalysed in rows:
         if proj != project:
             project, scenario = proj, None
