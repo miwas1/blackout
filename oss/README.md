@@ -63,6 +63,10 @@ or check that never returns stops the whole run; an acknowledgment that is the p
 status cannot be confirmed by a real cut; and LMDB's default mode does not start on the guest
 at all.
 
+Where these stand now: `remove()` is wrapped, the daemon workloads run from shell scripts,
+and the first two of the three later gaps are fixed. The `O_DSYNC` and `mmap` gaps are open,
+and LMDB is still not run. RESULTS.md has the detail.
+
 Not gaps: the host rebuilds disks from the block-level write log, so programs that position
 with `lseek` and then `write` (FlashDB, Vim's swap file, LMDB's multi-page writes) need nothing
 new. `fchmod`, `fchown` and `utimes` are not recorded, and no rule below depends on them.
