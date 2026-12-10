@@ -8,6 +8,8 @@ files:
 setup:    mkdir -p /fdb/ts && fdbdrv /fdb ts fill 1 29
 workload: fdbdrv /fdb ts fill 30 32
 recover:  fdbdrv /fdb ts open; true
+# On one disk of this run a read of the time series never ends; 20 seconds is plenty to tell.
+timeout:  20
 acks:
   append-30: 'OK append 30'
   append-31: 'OK append 31'
