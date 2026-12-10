@@ -292,5 +292,143 @@
     "note": "Expected to be a false alarm of Blackout's model, which does not count a write on an O_DSYNC descriptor as a sync. The real power cut for this finding decides."
    }
   }
+ },
+ "oss-vim-w": {
+  "project": "Vim",
+  "rules": {
+   "the file exists with the old or the new text": {
+    "expect": "finding",
+    "class": "own-sync gap",
+    "item": 1,
+    "basis": "code"
+   },
+   "after \":w\" returns, the file has the new text": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-vim-wq": {
+  "project": "Vim",
+  "rules": {
+   "the file exists with the old or the new text": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 2,
+    "basis": "code"
+   },
+   "after Vim exits 0, the file has the new text": {
+    "expect": "clean"
+   },
+   "a second scripted edit of the file succeeds": {
+    "expect": "finding",
+    "class": "own-sync gap",
+    "item": 3,
+    "basis": "run"
+   }
+  }
+ },
+ "oss-vim-bkc-yes": {
+  "project": "Vim",
+  "rules": {
+   "the file exists with the old or the new text": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 4,
+    "basis": "code"
+   },
+   "after Vim exits 0, the file has the new text": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-vim-nofsync-wq": {
+  "project": "Vim",
+  "rules": {
+   "the file exists with the old or the new text": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 5,
+    "basis": "code"
+   },
+   "after Vim exits 0, the file has the new text": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 5,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-vim-nofsync-w": {
+  "project": "Vim",
+  "rules": {
+   "the file exists with the old or the new text": {
+    "expect": "finding",
+    "class": "own-sync gap",
+    "item": 6,
+    "basis": "code"
+   },
+   "after \":w\" returns, the file has the new text": {
+    "expect": "finding",
+    "class": "acknowledged but not durable",
+    "item": 6,
+    "basis": "code"
+   }
+  }
+ },
+ "oss-vim-new-file": {
+  "project": "Vim",
+  "rules": {
+   "the new file is absent or complete": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 7,
+    "basis": "code"
+   },
+   "after Vim exits 0, the file has the new text": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-vim-nowritebackup": {
+  "project": "Vim",
+  "rules": {
+   "the file exists with the old or the new text": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 8,
+    "basis": "code"
+   },
+   "after Vim exits 0, the file has the new text": {
+    "expect": "clean"
+   }
+  }
+ },
+ "oss-vim-undofile": {
+  "project": "Vim",
+  "rules": {
+   "opening the file with undo enabled reports no error": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 9,
+    "basis": "run"
+   }
+  }
+ },
+ "oss-vim-viminfo": {
+  "project": "Vim",
+  "rules": {
+   "the viminfo file exists": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 10,
+    "basis": "code"
+   },
+   "the viminfo file holds the earlier session": {
+    "expect": "finding",
+    "class": "timer gap",
+    "item": 10,
+    "basis": "run"
+   }
+  }
  }
 }

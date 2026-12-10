@@ -1,0 +1,20 @@
+# Vim: ":wq" with backupcopy=yes, which overwrites the file in place. oss/README.md, Vim item 4.
+name: oss-vim-bkc-yes
+disk_size: 64M
+mount: /ed
+files:
+  vim:     ../../build/oss/stage/x86_64/usr/local/bin/vim
+  fcheck:  ../../build/oss/tools/fcheck
+  old.txt: old.txt
+  new.txt: new.txt
+setup:    cp /data/blackout/bin/old.txt /ed/notes.txt
+workload: vim -u NONE -i NONE -N -es --cmd 'set backupcopy=yes' -c '1s/version 1/version 2/' -c wq /ed/notes.txt && echo SAVED
+recover:  true
+acks:
+  saved: 'SAVED'
+rules:
+  - name: the file exists with the old or the new text
+    check: fcheck same /ed/notes.txt /data/blackout/bin/old.txt /data/blackout/bin/new.txt
+  - name: after Vim exits 0, the file has the new text
+    after_ack: saved
+    check: fcheck same /ed/notes.txt /data/blackout/bin/new.txt

@@ -1,0 +1,20 @@
+# Vim: ":w" with the 'fsync' option off. The swap file is still synced. oss/README.md, Vim item 6.
+name: oss-vim-nofsync-w
+disk_size: 64M
+mount: /ed
+files:
+  vim:     ../../build/oss/stage/x86_64/usr/local/bin/vim
+  fcheck:  ../../build/oss/tools/fcheck
+  old.txt: old.txt
+  new.txt: new.txt
+setup:    cp /data/blackout/bin/old.txt /ed/notes.txt
+workload: vim -u NONE -i NONE -N -es --cmd 'set nofsync' -c '1s/version 1/version 2/' -c w -c 1p -c q /ed/notes.txt
+recover:  true
+acks:
+  written: 'version 2 of the notes'
+rules:
+  - name: the file exists with the old or the new text
+    check: fcheck same /ed/notes.txt /data/blackout/bin/old.txt /data/blackout/bin/new.txt
+  - name: after ":w" returns, the file has the new text
+    after_ack: written
+    check: fcheck same /ed/notes.txt /data/blackout/bin/new.txt

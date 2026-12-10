@@ -1,0 +1,19 @@
+# Vim: leaving with a viminfo file in use. oss/README.md, Vim item 10.
+name: oss-vim-viminfo
+disk_size: 64M
+mount: /ed
+files:
+  vim:     ../../build/oss/stage/x86_64/usr/local/bin/vim
+  fcheck:  ../../build/oss/tools/fcheck
+  old.txt: old.txt
+  new.txt: new.txt
+setup:    cp /data/blackout/bin/old.txt /ed/notes.txt && vim -u NONE -i /ed/viminfo -N -es -c 'call histadd(":", "echo first-session")' -c q /ed/notes.txt
+workload: vim -u NONE -i /ed/viminfo -N -es -c 'call histadd(":", "echo second-session")' -c q /ed/notes.txt && echo LEFT
+recover:  true
+acks:
+  left: 'LEFT'
+rules:
+  - name: the viminfo file exists
+    check: fcheck exists /ed/viminfo
+  - name: the viminfo file holds the earlier session
+    check: fcheck has /ed/viminfo first-session

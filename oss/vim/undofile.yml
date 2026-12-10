@@ -1,0 +1,17 @@
+# Vim: saving with persistent undo ('undofile'). oss/README.md, Vim item 9.
+name: oss-vim-undofile
+disk_size: 64M
+mount: /ed
+files:
+  vim:     ../../build/oss/stage/x86_64/usr/local/bin/vim
+  fcheck:  ../../build/oss/tools/fcheck
+  old.txt: old.txt
+  new.txt: new.txt
+setup:    cp /data/blackout/bin/old.txt /ed/notes.txt && vim -u NONE -i NONE -N -es --cmd 'set undofile undodir=/ed' -c '2s/second/2nd/' -c wq /ed/notes.txt && cp /data/blackout/bin/old.txt /ed/keep.txt
+workload: vim -u NONE -i NONE -N -es --cmd 'set undofile undodir=/ed' -c '1s/version 1/version 2/' -c wq /ed/notes.txt && echo SAVED
+recover:  true
+acks:
+  saved: 'SAVED'
+rules:
+  - name: opening the file with undo enabled reports no error
+    check: vim -u NONE -i NONE -N -es --cmd 'set undofile undodir=/ed' -c q /ed/notes.txt
