@@ -4,8 +4,8 @@ import json
 import xml.etree.ElementTree as ET
 
 from . import __version__, model
-from .explain import (CLASS_BLURB, call_label, cell_statuses, cut_range, finding_sentences,
-                      headline, live_sentence)
+from .explain import (CLASS_BLURB, ack_label, call_label, cell_statuses, cut_range, finding_sentences,
+                      headline, live_sentence, replay_command)
 
 STATUS_WORDS = {
     "ok": "holds",
@@ -43,14 +43,21 @@ def _positions(doc, out_dir):
     cells = cell_statuses(doc)
     acks_after = {}
     for a in doc["acks"]:
-        acks_after.setdefault(a["after_call"], []).append(a["name"])
+        acks_after.setdefault(a["after_call"], []).append(ack_label(a))
+    calls_by_state = {}
+    for k, sid in enumerate(states):
+        if sid:
+            calls_by_state.setdefault(sid, []).append(k)
+    missing = {entry["call"]: entry["reason"] for entry in doc.get("missing_snapshots", [])}
 
     out = []
     for k in range(n + 1):
         call = calls[k - 1] if k else None
         sid = states[k]
         first, last = timeline.cuts_recovering_to(k)
-        if sid is None:
+        if k in missing:
+            when = "Blackout could not reconstruct this state (%s)." % missing[k]
+        elif sid is None:
             when = ("The program was holding snapshots off when it made this call, so no snapshot "
                     "can be taken here. A power cut can never come back to this point.")
         elif timeline.is_sync(k):
@@ -78,14 +85,17 @@ def _positions(doc, out_dir):
             "held": bool(call and call["under_hold"]),
             "acks": acks_after.get(k, []),
             "state": sid,
-            "same_as": [j for j in range(n + 1) if j != k and sid and states[j] == sid],
+            "same_as": [j for j in calls_by_state.get(sid, []) if j != k],
             "when": when,
             "window": [first, last] if sid else None,
+            "missing": k in missing,
             "analysed": bool(state and state["analysed"]),
+            "unanalysed_reason": state.get("unanalysed_reason", "") if state else "",
             "recovery": state["recover"] if state else None,
             "chk": state["chkqnx6fs"] if state else None,
+            "retry": state.get("retry") if state else None,
             "rules": rules,
-            "replay": "blackout replay %s %d" % (out_dir, k) if sid else None,
+            "replay": replay_command(out_dir, k) if sid else None,
         })
     return out
 
@@ -220,7 +230,7 @@ function callLine(p, here) {
     esc(p.label) + '</span>' + (tags.length ? ' <span class="tags">(' + esc(tags.join('; ')) + ')</span>' : '') + '</span></li>';
 }
 
-function select(k, scroll) {
+function select(k, scroll, updateHash) {
   current = k;
   document.querySelectorAll('.hit').forEach(b => b.setAttribute('aria-pressed', b.dataset.k == k));
   const p = P[k];
@@ -229,7 +239,10 @@ function select(k, scroll) {
     bar.style.display = '';
     bar.style.gridColumn = (p.window[0] + 2) + ' / ' + (Math.min(p.window[1], N) + 3);
     lab.textContent = 'a power cut in this span can come back to the selected state';
-  } else { bar.style.display = 'none'; lab.textContent = 'no power cut comes back to the selected point'; }
+  } else {
+    bar.style.display = 'none';
+    lab.textContent = p.missing ? 'evidence is missing for this state' : 'no snapshot at this point';
+  }
 
   let h = '<h2>' + (k ? 'The disk after call ' + k : 'The disk before the workload') + '</h2>';
   h += '<p>' + esc(p.when) + '</p>';
@@ -242,7 +255,7 @@ function select(k, scroll) {
   h += '</ul>';
   if (p.state) {
     if (!p.analysed) {
-      h += '<p><b>Not analysed.</b> This state could not be checked or mounted, so no rule was judged on it.</p>';
+      h += '<p><b>Not analysed.</b> ' + esc(p.unanalysed_reason || 'This state could not be checked or mounted, so no rule was judged on it.') + '</p>';
       if (p.chk && p.chk.output) h += '<pre>' + esc(p.chk.output) + '</pre>';
     } else {
       if (p.recovery && D.recover) {
@@ -253,18 +266,47 @@ function select(k, scroll) {
         h += '<div class="rule"><span class="cell ' + r.status + '">' + icon(ICON[r.status]) + '</span><div><div class="nm">' + esc(r.name) +
           '</div><div class="wd">' + esc(r.words) + '</div>' + (r.output ? '<pre>$ ' + esc(r.check) + '\\n' + esc(r.output) + '</pre>' : '') + '</div></div>';
       });
+      if (p.retry) {
+        h += '<h3>Retry and cold recheck</h3><p class="hint"><code>' + esc(p.retry.command || D.retry || '') + '</code></p>';
+        if (!p.retry.analysed) {
+          h += '<p><b>Retry could not be checked.</b> ' + esc(p.retry.unanalysed_reason || '') + '</p>';
+          if (p.retry.retry_command) {
+            h += '<p>Retry exit status ' + esc(p.retry.retry_command.status) + '</p><pre>' +
+              esc(p.retry.retry_command.output || '') + '</pre>';
+          }
+        } else {
+          Object.keys(p.retry.rules || {}).forEach(nm => {
+            const rr = p.retry.rules[nm];
+            const st = rr.ok ? 'ok' : 'certain';
+            h += '<div class="rule"><span class="cell ' + st + '">' + icon(ICON[st]) + '</span><div><div class="nm">' + esc(nm) +
+              '</div><div class="wd">' + (rr.ok ? 'holds after retry and reboot' : 'broken after retry and reboot') + '</div>' +
+              (rr.output ? '<pre>' + esc(rr.output) + '</pre>' : '') + '</div></div>';
+          });
+        }
+      }
     }
+    const sameList = p.same_as.map(j => j ? 'after call ' + j : 'before the workload').join(', ');
     h += '<h3>See it yourself</h3><p class="hint">Boots QNX 8.0 on exactly this disk and opens a shell.' +
-      (p.same_as.length ? ' The disk is identical after call ' + p.same_as.join(', ') + '.' : '') + '</p>' +
+      (p.same_as.length ? ' The disk is identical to ' + sameList + '.' : '') + '</p>' +
       '<div class="cmd"><code>' + esc(p.replay) + '</code><button class="small" data-copy="' + esc(p.replay) + '">Copy</button><span class="hint">state ' + esc(p.state) + '</span></div>';
   }
   $('#detail').innerHTML = h;
+  if (updateHash && window.history && history.replaceState) {
+    history.replaceState(null, '', '#call-' + k);
+  }
   if (scroll) $('#timeline').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+function hashCall() {
+  const m = /^#call-(\\d+)$/.exec(window.location.hash || '');
+  if (!m) return null;
+  const k = +m[1];
+  return (k >= 0 && k <= N) ? k : null;
 }
 
 document.addEventListener('click', e => {
   const hit = e.target.closest('[data-k]');
-  if (hit) { select(+hit.dataset.k, hit.classList.contains('goto')); return; }
+  if (hit) { select(+hit.dataset.k, hit.classList.contains('goto'), true); return; }
   const c = e.target.closest('[data-copy]');
   if (c) { navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1200); }
 });
@@ -272,7 +314,11 @@ document.addEventListener('keydown', e => {
   if (current === null || !document.activeElement.classList.contains('hit')) return;
   const next = e.key === 'ArrowRight' ? current + 1 : e.key === 'ArrowLeft' ? current - 1 : null;
   if (next === null || next < 0 || next > N) return;
-  select(next); document.querySelector('.hit[data-k="' + next + '"]').focus(); e.preventDefault();
+  select(next, false, true); document.querySelector('.hit[data-k="' + next + '"]').focus(); e.preventDefault();
+});
+window.addEventListener('hashchange', () => {
+  const k = hashCall();
+  if (k !== null && k !== current) select(k, false, false);
 });
 const tip = $('#tip');
 document.addEventListener('mousemove', e => {
@@ -282,10 +328,11 @@ document.addEventListener('mousemove', e => {
   tip.innerHTML = '<b>' + (p.k ? 'after call ' + p.k + ': ' + esc(p.label) : 'before the workload') + '</b>' +
     p.rules.map(r => '<br>' + esc(r.name) + ': ' + esc(r.words)).join('');
   tip.style.display = 'block';
-  tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 340) + 'px';
+  tip.style.left = Math.max(8, Math.min(e.clientX + 14, window.innerWidth - 340)) + 'px';
   tip.style.top = (e.clientY + 16) + 'px';
 });
-select(D.first, false);
+const initial = hashCall();
+select(initial !== null ? initial : D.first, false, false);
 """
 
 
@@ -371,9 +418,9 @@ def _finding_card(f, i, n, out_dir, interactive):
         confirmed = f["live"]["status"] == "confirmed"
         w('<p class="live">%s<span><b>%s</b> %s</span></p>'
           % (_icon("ok" if confirmed else "q"),
-             "Observed, not only reconstructed." if confirmed else "Live cut.",
+             "Live confirmation." if confirmed else "Live cut.",
              _e(live_sentence(f))))
-    replay = "blackout replay %s %d" % (out_dir, k)
+    replay = replay_command(out_dir, k)
     buttons = '<button class="small" data-copy="%s">Copy</button>' % _e(replay)
     if interactive:
         buttons += '<button class="small goto" data-k="%d">Show on timeline</button>' % k
@@ -417,13 +464,18 @@ def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
     w('<p class="eyebrow">Blackout comparison</p><h1>%s <span style="font-weight:400">and</span> %s</h1>'
       % (_e(name_a), _e(name_b)))
 
-    rules_a = [(r["name"], r["check"]) for r in doc_a["scenario"]["rules"]]
-    rules_b = [(r["name"], r["check"]) for r in doc_b["scenario"]["rules"]]
+    def rule_signature(doc):
+        scn = doc["scenario"]
+        rules = doc.get("rule_templates", scn["rules"]) + scn.get("retry_rules", [])
+        return [(r["name"], r["check"], r.get("after_ack")) for r in rules], scn["acks"]
+
+    rules_a, acks_a = rule_signature(doc_a)
+    rules_b, acks_b = rule_signature(doc_b)
     w('<div class="card"><dl class="meta">')
     w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6).</dd>")
-    if rules_a == rules_b:
+    if (rules_a, acks_a) == (rules_b, acks_b):
         w("<dt>Rules</dt><dd>Both runs were judged by the same rules: %s.</dd>"
-          % "; ".join("%s (<code>%s</code>)" % (_e(name), _e(check)) for name, check in rules_a))
+          % ", ".join("%s (<code>%s</code>)" % (_e(name), _e(check)) for name, check, _ in rules_a))
     else:
         w("<dt>Rules</dt><dd>The two runs were judged by different rules, so read each on its own.</dd>")
     w("<dt>Reading it</dt><dd>Call numbers are each program's own. A fix usually changes what a "
@@ -435,7 +487,8 @@ def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
         n = len(doc["calls"])
         positions = _positions(doc, out_dir)
         cells = cell_statuses(doc)
-        bad = bool(doc["findings"] or doc["not_analysed"])
+        bad = bool(doc["findings"] or doc["not_analysed"] or doc.get("incomplete")
+                   or any(cut["violations"] for cut in doc.get("recovery_cuts", [])))
         w('<h2 style="margin:26px 0 10px">%s</h2>' % _e(scn["name"]))
         w('<div class="verdict %s">%s<span>%s</span></div>'
           % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
@@ -473,7 +526,9 @@ def render_html(doc, out_dir):
     positions = _positions(doc, out_dir)
     cells = cell_statuses(doc)
     findings = doc["findings"]
-    bad = bool(findings or doc["not_analysed"])
+    incomplete = doc.get("incomplete") or []
+    bad = bool(findings or doc["not_analysed"] or incomplete
+               or any(cut["violations"] for cut in doc.get("recovery_cuts", [])))
 
     h = []
     w = h.append
@@ -484,14 +539,44 @@ def render_html(doc, out_dir):
     w('<p class="eyebrow">Blackout report</p><h1>%s</h1>' % _e(scn["name"]))
     w('<div class="verdict %s">%s<span>%s</span></div>'
       % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
+    w('<p><a href="#timeline">Timeline</a> · <a href="results.json">JSON</a> · '
+      '<a href="junit.xml">JUnit</a></p>')
+    for reason in incomplete:
+        w('<p class="hint"><b>Incomplete</b> · %s</p>' % _e(reason))
+    if findings:
+        w('<h2>Findings</h2>')
+    for i, f in enumerate(findings, 1):
+        if i == 6:
+            w('<details class="card"><summary>More findings (%d)</summary>' % (len(findings) - 5))
+        h.extend(_finding_card(f, i, n, out_dir, interactive=True))
+    if len(findings) > 5:
+        w("</details>")
+    if doc.get("recovery_cuts"):
+        w('<section class="card"><h2>Power cuts during recovery</h2>')
+        for cut in doc["recovery_cuts"]:
+            w("<h3>Workload state %d · workload cut %d · recovery cut %d%s</h3>"
+              % (cut["state_after"], cut["workload_cut"], cut["recovery_after"],
+                 " · timer wait" if cut["waited_for_timer"] else ""))
+            if cut["analysed"]:
+                for name, result in cut["rules"].items():
+                    w("<p><b>%s</b> %s · %s</p>" % ("Pass" if result["ok"] else "Fail",
+                                                     _e(name), _e(result["output"])))
+            else:
+                w("<p>%s</p>" % _e(cut["unanalysed_reason"]))
+            replay = replay_command(out_dir, cut["trial"])
+            w('<div class="cmd"><code>%s</code><button class="small" data-copy="%s">Copy</button></div>'
+              % (_e(replay), _e(replay)))
+        w("</section>")
     h.extend(_facts(doc, positions))
-    w('<div class="card"><dl class="meta">')
+    w('<details class="card"><summary>Workload details</summary><dl class="meta">')
     w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6) on a %d MiB disk "
       "mounted at <code>%s</code>.</dd>" % (scn["disk_mib"], _e(scn["mount"])))
     w("<dt>Workload</dt><dd><code>%s</code></dd>" % _e(scn["workload"]))
     if scn["recover"]:
         w("<dt>Recovery</dt><dd><code>%s</code></dd>" % _e(scn["recover"]))
-    w("</dl></div>")
+    if scn.get("retry"):
+        w("<dt>Retry</dt><dd><code>%s</code></dd>" % _e(scn["retry"]))
+    w("</dl></details>")
 
     # ---- timeline
     w('<section class="card" id="timeline"><h2>Timeline</h2>')
@@ -503,16 +588,11 @@ def render_html(doc, out_dir):
 
     w('<section class="card" id="detail"><p class="hint">Select a column on the timeline.</p></section>')
 
-    # ---- findings
-    if findings:
-        w('<h2 style="margin:22px 0 10px">Findings</h2>')
-    for i, f in enumerate(findings, 1):
-        h.extend(_finding_card(f, i, n, out_dir, interactive=True))
-
     for note in doc["notes"]:
-        w('<p class="hint">Note: %s</p>' % _e(note))
+        if note not in incomplete:
+            w('<p class="hint">Note: %s</p>' % _e(note))
     if doc["not_analysed"]:
-        w('<p class="hint">Not analysed: %d state(s) could not be checked or mounted and are left out '
+        w('<p class="hint"><b>Not analysed:</b> %d state(s) could not be checked, mounted or recovered and are left out '
           "of every verdict: %s.</p>" % (len(doc["not_analysed"]), _e(", ".join(doc["not_analysed"]))))
 
     # ---- live power cuts
@@ -594,7 +674,7 @@ def render_html(doc, out_dir):
       "<p>Generated by Blackout %s from <code>%s</code>.</p></footer>"
       % (_e(__version__), _e(scn.get("source") or scn.get("file", ""))))
 
-    data = {"positions": positions, "recover": scn["recover"],
+    data = {"positions": positions, "recover": scn["recover"], "retry": scn.get("retry", ""),
             "first": findings[0]["calls"][0] if findings else 0}
     w('</main><div id="tip"></div><script type="application/json" id="data">%s</script>'
       % json.dumps(data).replace("</", "<\\/"))
@@ -603,23 +683,30 @@ def render_html(doc, out_dir):
 
 
 def render_junit(doc, out_dir):
-    """JUnit XML: one test case per rule that holds, one failing case per finding."""
+    """JUnit XML: one test case per rule that holds, one failure per finding, error for incomplete evidence."""
     scn = doc["scenario"]
     n = len(doc["calls"])
     suite = ET.Element("testsuite", name="blackout." + scn["name"])
     classname = "blackout." + scn["name"]
     failed = {f["rule"] for f in doc["findings"]}
     unchecked = {r["name"] for r in scn["rules"] if r.get("applies_from") is None}
-    tests = failures = skipped = 0
-    for rule in scn["rules"]:
+    tests = failures = errors = skipped = 0
+    if doc.get("workload_status") not in (0, None):
+        case = ET.SubElement(suite, "testcase", classname=classname, name="workload")
+        ET.SubElement(case, "error", type="workload_failed",
+                      message="the workload exited with status %d" % doc["workload_status"])
+        tests += 1
+        errors += 1
+    for rule in scn["rules"] + scn.get("retry_rules", []):
         if rule["name"] in failed:
             continue
         case = ET.SubElement(suite, "testcase", classname=classname, name=rule["name"])
         tests += 1
         if rule["name"] in unchecked:
-            ET.SubElement(case, "skipped", message="the ack %r never appeared in the program's output"
-                                                   % rule["after_ack"])
-            skipped += 1
+            ET.SubElement(case, "error", type="missing_ack",
+                          message="the ack %r never appeared in the program's output"
+                                  % rule["after_ack"])
+            errors += 1
     for f in doc["findings"]:
         k = f["calls"][0]
         case = ET.SubElement(suite, "testcase", classname=classname,
@@ -631,18 +718,40 @@ def render_junit(doc, out_dir):
             lines.append("recovery says: " + f["recovery"])
         if f.get("detail"):
             lines.append("check says:    " + f["detail"])
-        lines.append("replay:        blackout replay %s %d" % (out_dir, k))
+        lines.append(replay_command(out_dir, k))
         failure.text = "\n".join(lines)
         tests += 1
         failures += 1
     for sid in doc["not_analysed"]:
+        state = doc["states"].get(sid, {})
+        reason = state.get("unanalysed_reason") or "the state could not be checked or mounted"
         case = ET.SubElement(suite, "testcase", classname=classname, name="state %s" % sid)
-        ET.SubElement(case, "skipped", message="not analysed: the state could not be checked or mounted")
+        ET.SubElement(case, "error", type="not_analysed",
+                      message="not analysed: %s" % reason)
         tests += 1
-        skipped += 1
+        errors += 1
+    for reason in doc.get("incomplete") or []:
+        if " was not checked: the ack " in reason or reason.startswith("the workload exited"):
+            continue
+        issue = "retry_not_analysed" if reason.startswith("retry check") else "incomplete"
+        case = ET.SubElement(suite, "testcase", classname=classname, name=reason)
+        ET.SubElement(case, "error", type=issue, message=reason)
+        tests += 1
+        errors += 1
+    for cut in doc.get("recovery_cuts", []):
+        if not cut["analysed"]:
+            continue
+        for name, outcome in cut["rules"].items():
+            case = ET.SubElement(suite, "testcase", classname=classname,
+                                 name="%s [%s]" % (name, cut["trial"]))
+            tests += 1
+            if not outcome["ok"]:
+                ET.SubElement(case, "failure", type="recovery_cut", message="Rule failed after recovery cut").text = (
+                    outcome["output"] + "\n" + replay_command(out_dir, cut["trial"]))
+                failures += 1
     suite.set("tests", str(tests))
     suite.set("failures", str(failures))
-    suite.set("errors", "0")
+    suite.set("errors", str(errors))
     suite.set("skipped", str(skipped))
     ET.indent(suite)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode") + "\n"

@@ -57,7 +57,8 @@ class Cells(unittest.TestCase):
     def test_statuses(self):
         doc = {
             "initial_state": "s0",
-            "calls": [{"k": 1, "state": None}, {"k": 2, "state": "s2"}, {"k": 3, "state": "s3"}],
+            "calls": [{"k": 1, "state": None, "under_hold": True}, {"k": 2, "state": "s2"},
+                      {"k": 3, "state": "s3"}],
             "states": {"s0": {"analysed": True}, "s2": {"analysed": True}, "s3": {"analysed": False}},
             "scenario": {"rules": [{"name": "plain", "applies_from": 0},
                                    {"name": "acked", "applies_from": 2},

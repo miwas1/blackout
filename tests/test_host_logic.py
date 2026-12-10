@@ -2,6 +2,7 @@
 rebuilder, and the trace parser. They do not touch QNX; the logs here are synthetic.
 """
 import os
+import random
 import struct
 import sys
 import tempfile
@@ -74,6 +75,41 @@ rules:
             with self.assertRaises(scenario.ScenarioError):
                 scenario.load(path)
 
+    def test_duplicate_yaml_key_rejected(self):
+        with self.assertRaises(scenario.ScenarioError):
+            scenario.parse_text("name: a\nname: b\n")
+        with self.assertRaises(scenario.ScenarioError):
+            scenario.parse_text("rules:\n  - name: r\n    name: r2\n    check: c\n")
+
+    def test_duplicate_rule_name_and_bad_sizes_and_paths_rejected(self):
+        cases = [
+            "name: n\nworkload: w\nrules:\n  - name: r\n    check: c1\n  - name: r\n    check: c2\n",
+            "name: n\ndisk_size: 4M\nworkload: w\nrules:\n  - name: r\n    check: c\n",
+            "name: n\nmount: /\nworkload: w\nrules:\n  - name: r\n    check: c\n",
+            "name: n\nmount: /a/../b\nworkload: w\nrules:\n  - name: r\n    check: c\n",
+            "name: n\nworkload: w\nrules: not-a-list\n",
+            "name: n\nworkload: w\nfiles:\n  ../evil: foo\nrules:\n  - name: r\n    check: c\n",
+            "name: n\nworkload: w\nretry_rules:\n  - name: r\n    check: c\nrules:\n  - name: r\n    check: c\n",
+        ]
+        for body in cases:
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "s.yml")
+                with open(path, "w") as f:
+                    f.write(body)
+                with self.assertRaises(scenario.ScenarioError, msg=body):
+                    scenario.load(path)
+
+    def test_retry_and_retry_rules_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.yml")
+            with open(path, "w") as f:
+                f.write(self.TEXT + "retry: meterd recharge --token T --amount 50000\n"
+                                    "retry_rules:\n  - name: after retry\n    check: meterctl verify\n")
+            scn = scenario.load(path)
+        self.assertEqual(scn.retry, "meterd recharge --token T --amount 50000")
+        self.assertEqual([(r.name, r.check) for r in scn.retry_rules],
+                         [("after retry", "meterctl verify")])
+
 
 class WriteLog(unittest.TestCase):
     def setUp(self):
@@ -135,6 +171,8 @@ class WriteLog(unittest.TestCase):
                 rb.materialise(out)
         # Marker blocks differ between (7,1) and (7,2) but the filesystem does not.
         self.assertEqual(ids[(7, 1)], ids[(7, 2)])
+        # Undoing the write at index 7 restores the exact filesystem state of (7,1).
+        self.assertEqual(ids[(7, 1)], ids[(7, 4)])
         self.assertNotEqual(ids[(0, 0)], ids[(7, 1)])
         self.assertNotEqual(ids[(7, 1)], ids[(7, 3)])
         rb.close()
@@ -160,6 +198,59 @@ class WriteLog(unittest.TestCase):
             f.write(b"not a log".ljust(512, b"x"))
         with self.assertRaises(wlog.LogError):
             wlog.read_log(self.log)
+
+    def test_duplicate_marker_rejected(self):
+        ms = self.layout.marker_start
+        make_log(self.log, [(ms, 0, marker(5, 1)), (ms, 0, marker(5, 1))])
+        ssz, entries = wlog.read_log(self.log)
+        with self.assertRaises(wlog.LogError):
+            wlog.find_markers(self.log, entries, ssz, self.layout)
+
+    def test_rebuilder_matches_byte_array_oracle_random(self):
+        """Randomized overlapping writes, zeroing and flushes match a byte-array oracle."""
+        rng = random.Random(12345)
+        lay = self.layout
+        fs_start, fs_end = lay.fs_start, lay.marker_start
+        # Work on a small sector window inside the filesystem partition so overlaps happen often.
+        win_start, win_sectors = fs_start, 64
+        with open(self.base, "rb") as f:
+            oracle = bytearray(f.read())
+
+        log_entries = []
+        snapshots = []
+        for step in range(80):
+            kind = rng.choice(["write", "write", "zero", "flush"])
+            if kind == "flush":
+                log_entries.append((0, wlog.FLUSH, b""))
+            else:
+                nsec = rng.randint(1, 10)
+                sec = rng.randint(win_start, win_start + win_sectors - nsec)
+                if kind == "zero":
+                    data = b"\0" * (nsec * 512)
+                else:
+                    data = bytes(rng.getrandbits(8) for _ in range(nsec * 512))
+                log_entries.append((sec, 0, data))
+                off = sec * 512
+                oracle[off:off + len(data)] = data
+            if step % 16 == 15:
+                snapshots.append((len(log_entries), bytes(oracle)))
+
+        # Also revert everything back to zeros at the end to confirm state_id matches initial.
+        log_entries.append((win_start, 0, b"\0" * (win_sectors * 512)))
+        oracle[win_start * 512:(win_start + win_sectors) * 512] = b"\0" * (win_sectors * 512)
+        snapshots.append((len(log_entries), bytes(oracle)))
+
+        make_log(self.log, log_entries)
+        rb = wlog.Rebuilder(self.base, self.log, lay)
+        initial_id = rb.state_id()
+        for upto, expected in snapshots:
+            rb.advance(upto)
+            out = os.path.join(self.dir.name, "snap-%d.raw" % upto)
+            rb.materialise(out)
+            with open(out, "rb") as f:
+                self.assertEqual(f.read(), expected)
+        self.assertEqual(rb.state_id(), initial_id)
+        rb.close()
 
 
 class TraceFile(unittest.TestCase):

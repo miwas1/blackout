@@ -89,6 +89,33 @@ class Judge(unittest.TestCase):
         v = model.judge(1, states, [], {}, [ACKED], res)
         self.assertEqual(v.findings, [])
         self.assertEqual(len(v.notes), 1)
+        self.assertEqual(len(v.incomplete), 1)
+
+    def test_failed_workload_marks_run_incomplete(self):
+        states = ["s0"]
+        res = results({"s0": (True, True)})
+        v = model.judge(0, states, [], {}, [CONSISTENT], res, workload_status=2)
+        self.assertEqual(v.findings, [])
+        self.assertTrue(any("exited with status 2" in s for s in v.incomplete))
+
+    def test_missing_rule_status_is_not_a_confirmed_finding(self):
+        states = ["s0"]
+        res = {"s0": {"analysed": True, "recover": {"output": ""},
+                      "rules": {"consistent": {"ok": False, "status": None, "output": ""}}}}
+        v = model.judge(0, states, [], {}, [CONSISTENT], res)
+        self.assertEqual(v.findings, [])
+
+    def test_retry_rules_pass_and_fail(self):
+        retry_rule = Rule("credited once after retry", "meterctl verify")
+        states = ["s0", "s1"]
+        res = results({"s0": (True, False), "s1": (True, True)})
+        res["s0"]["retry"] = {"analysed": True, "recover": {"output": "ok"},
+                              "rules": {"credited once after retry": {"ok": True, "status": 0, "output": "OK"}}}
+        res["s1"]["retry"] = {"analysed": True, "recover": {"output": "ok"},
+                              "rules": {"credited once after retry": {"ok": False, "status": 1, "output": "DOUBLE"}}}
+        v = model.judge(1, states, [1], {"ok": 1}, [CONSISTENT], res, retry_rules=[retry_rule])
+        self.assertEqual([(f.cls, f.calls, f.certain, f.detail) for f in v.findings],
+                         [(model.RETRY, [1], True, "DOUBLE")])
 
     def test_calls_under_a_hold_have_no_state(self):
         # Two writes under a hold, then release and fsync: only D(0) and D(3) exist.

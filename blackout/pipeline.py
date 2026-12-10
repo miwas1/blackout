@@ -12,16 +12,22 @@ Beside that reconstruction there is the real thing: live_cut runs the workload a
 it at one call, kills QEMU, and recovers on the disk that was left. docs/DESIGN.md has the
 whole picture.
 """
+import fcntl
+import grp
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 
 from . import disk, model, report, scenario, trace, wlog
-from .guest import GUEST_BIN, GUEST_DIR, ROOT, Guest, GuestError, logged_disk, plain_disk
+from .explain import ack_label
+from .guest import GUEST_BIN, GUEST_DIR, ROOT, Guest, GuestError, GuestImage, logged_disk, plain_disk
 
 TAG = "@@BLACKOUT"
 # Seconds a live cut waits when the periodic snapshot is meant to land first. The QNX
@@ -63,22 +69,64 @@ def _sh_quote(text):
     return "'" + text.replace("'", "'\\''") + "'"
 
 
+def _write_atomic(path, text):
+    """Write UTF-8 text via a sibling temporary file, fsync, and atomic rename."""
+    fd, tmp = tempfile.mkstemp(prefix=".blackout-", dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        _unlink_quiet(tmp)
+
+
+@contextmanager
+def edit_run(path):
+    if not os.path.isfile(os.path.join(path, "results.json")):
+        raise PipelineError("saved run not found: %s" % path)
+    with open(os.path.join(path, ".blackout-lock"), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise PipelineError("another command is updating %s" % path) from exc
+        yield
+
+
+def _unlink_quiet(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def _note_anomalies(out_dir, entries, say):
+    if not entries:
+        return
+    path = os.path.join(ROOT, "NOTES", "anomalies.md")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n" + "".join("- %s · %s\n" % (out_dir, entry) for entry in entries))
+    say("Evidence needs investigation. Details in %s" % path)
+
+
 def _workload_script(scn, extra_env=""):
     """Guest script: format and mount the disk under test, run setup, make that state
     durable, then run the workload under libblackout.so with output and trace in run.out."""
+    qmount = _sh_quote(scn.mount)
     env = ("BLACKOUT_ROOT=%s BLACKOUT_MARKDEV=%s BLACKOUT_TRACE=%s/run.out %s"
            "LD_PRELOAD=%s/libblackout.so"
-           % (scn.mount, disk.GUEST_MARKER_DEV, GUEST_DIR, extra_env + " " if extra_env else "",
+           % (qmount, disk.GUEST_MARKER_DEV, GUEST_DIR, extra_env + " " if extra_env else "",
               GUEST_BIN))
     return "\n".join([
         "export PATH=%s:$PATH" % GUEST_BIN,
         "chmod +x %s/*" % GUEST_BIN,
         "cd %s || exit 97" % GUEST_DIR,
         "mkqnx6fs -q %s; echo '%s format '$?" % (disk.GUEST_FS_DEV, TAG),
-        "mount -t qnx6 %s %s; echo '%s mount '$?" % (disk.GUEST_FS_DEV, scn.mount, TAG),
+        "mount -t qnx6 %s %s; echo '%s mount '$?" % (disk.GUEST_FS_DEV, qmount, TAG),
         "( %s ) > setup.out 2>&1; echo '%s setup '$?" % (scn.setup or "true", TAG),
         "blackout-helper settle %s %s; echo '%s settle '$?"
-        % (scn.mount, disk.GUEST_MARKER_DEV, TAG),
+        % (qmount, disk.GUEST_MARKER_DEV, TAG),
         ": > run.out",
         "%s sh -c %s >> run.out 2>&1; echo '%s workload '$?"
         % (env, _sh_quote(scn.workload), TAG),
@@ -92,10 +140,29 @@ def scenario_of(doc, out_dir):
     files = {}
     if os.path.isdir(files_dir):
         files = {name: os.path.join(files_dir, name) for name in sorted(os.listdir(files_dir))}
-    rules = [scenario.Rule(r["name"], r["check"], r["after_ack"]) for r in s["rules"]]
+    rules = [scenario.Rule.from_json(r) for r in s["rules"]]
+    retry_rules = [scenario.Rule.from_json(r) for r in s.get("retry_rules", [])]
     return scenario.Scenario(name=s["name"], workload=s["workload"], rules=rules,
                              source=s.get("source", ""), disk_mib=s["disk_mib"], mount=s["mount"],
-                             setup=s["setup"], recover=s["recover"], acks=s["acks"], files=files)
+                             setup=s["setup"], recover=s["recover"],
+                             retry=s.get("retry", ""), retry_rules=retry_rules,
+                             retry_statuses=s.get("retry_statuses", [0]),
+                             acks=s["acks"], files=files)
+
+
+def expand_rules(rules, acks):
+    """Bind a reusable rule to each operation observed under its acknowledgment."""
+    expanded = []
+    for rule in rules:
+        operations = [a["id"] for a in acks if a["name"] == rule.after_ack and "id" in a]
+        if operations:
+            expanded.extend(replace(rule, name="%s [id=%s]" % (rule.name, op), operation_id=op,
+                                    template=rule.name) for op in operations)
+        else:
+            expanded.append(rule)
+    if len({rule.name for rule in expanded}) != len(expanded):
+        raise PipelineError("expanded rule names collide; give the scenario rules distinct names")
+    return expanded
 
 
 # ---------------------------------------------------------------- record
@@ -122,7 +189,8 @@ def record(scn, out_dir, image, say):
     say("record: booting QNX 8.0 with a %d MiB data disk logged on the host" % scn.disk_mib)
     guest = Guest(rec, image, logged_disk(data, log)).start()
     try:
-        guest.push({**_target_tools(), **scn.files}, GUEST_BIN)
+        archived = {name: os.path.join(files_dir, name) for name in scn.files}
+        guest.push({**_target_tools(), **archived}, GUEST_BIN)
         say("record: formatting fs-qnx6, running setup, then the workload under libblackout.so")
         _rc, output = guest.run_script("record.sh", _workload_script(scn))
         status = _statuses(output)
@@ -154,9 +222,22 @@ def rebuild(scn, out_dir, rec, say):
 
     # Where in the log each D(k) ends. Calls made under a hold have no marker of their own.
     positions = {0: markers[(0, 0)]}
+    released = {}
+    for event in tr.events:
+        match = re.search(r" settles=(\d+)$", event.detail) if event.name == "release" else None
+        if match:
+            released[(event.pid, int(match[1]))] = event.flags
+    issues = {}
     for call in tr.calls:
-        index = markers.get((call.pid, call.seq))
-        if index is not None:
+        key = (call.pid, call.seq)
+        if call.held and key not in released:
+            continue
+        index = markers.get(key)
+        flags = released.get(key, call.flags)
+        if "f" in flags or "m" in flags or index is None:
+            issues[call.k] = ("forced snapshot failed" if "f" in flags
+                              else "snapshot marker missing or could not be written")
+        else:
             positions[call.k] = index
 
     states_dir = os.path.join(out_dir, "states")
@@ -176,22 +257,50 @@ def rebuild(scn, out_dir, rec, say):
     distinct = len({s for s in states if s})
     say("rebuild: %d log entries (%d writes, %d flushes); %d disk states, %d distinct"
         % (len(rb.entries), writes, flushes, sum(1 for s in states if s), distinct))
-    return tr, states, {"entries": len(rb.entries), "writes": writes, "flushes": flushes}
+    return tr, states, {"entries": len(rb.entries), "writes": writes, "flushes": flushes}, issues
 
 
 # ---------------------------------------------------------------- recover
 
-def _recover_script(scn):
-    lines = ["export PATH=%s:$PATH" % GUEST_BIN, "chmod +x %s/*" % GUEST_BIN,
-             "cd %s || exit 97" % GUEST_DIR,
-             "chkqnx6fs %s > chk.out 2>&1; echo '%s chk '$?" % (disk.GUEST_FS_DEV, TAG),
-             "mount -t qnx6 %s %s > mount.out 2>&1; echo '%s mount '$?"
-             % (disk.GUEST_FS_DEV, scn.mount, TAG),
-             "( %s ) > recover.out 2>&1; echo '%s recover '$?" % (scn.recover or "true", TAG)]
+def _recover_script(scn, rules=None, run_retry=False):
+    """Check and mount the disk, then only if both succeed run recover, rules, and optional retry."""
+    active_rules = scn.rules if rules is None else rules
+    qmount = _sh_quote(scn.mount)
+    lines = [
+        "export PATH=%s:$PATH" % GUEST_BIN,
+        "chmod +x %s/*" % GUEST_BIN,
+        "cd %s || exit 97" % GUEST_DIR,
+        ": > chk.out; : > mount.out; : > recover.out",
+    ]
     names = ["chk", "mount", "recover"]
-    for i, rule in enumerate(scn.rules):
-        lines.append("( %s ) > rule%d.out 2>&1; echo '%s rule%d '$?" % (rule.check, i, TAG, i))
+    for i in range(len(active_rules)):
+        lines.append(": > rule%d.out" % i)
         names.append("rule%d" % i)
+    if run_retry and scn.retry:
+        lines.append(": > retry.out")
+        names.append("retry")
+    lines.extend([
+        "chkqnx6fs %s > chk.out 2>&1; chk_rc=$?; echo '%s chk '$chk_rc" % (disk.GUEST_FS_DEV, TAG),
+        "if [ $chk_rc -eq 0 ]; then",
+        "  mount -t qnx6 %s %s > mount.out 2>&1; mnt_rc=$?; echo '%s mount '$mnt_rc"
+        % (disk.GUEST_FS_DEV, qmount, TAG),
+        "  if [ $mnt_rc -eq 0 ]; then",
+        "    ( %s ) > recover.out 2>&1; rec_rc=$?; echo '%s recover '$rec_rc" % (scn.recover or "true", TAG),
+        "    if [ $rec_rc -eq 0 ]; then",
+        "      :",
+    ])
+    for i, rule in enumerate(active_rules):
+        command = rule.check
+        if rule.operation_id is not None:
+            command = "export BLACKOUT_ACK_ID=%s; %s" % (_sh_quote(rule.operation_id), command)
+        lines.append("    ( %s ) > rule%d.out 2>&1; echo '%s rule%d '$?" % (command, i, TAG, i))
+    if run_retry and scn.retry:
+        lines.append("    ( %s ) > retry.out 2>&1; echo '%s retry '$?" % (scn.retry, TAG))
+    lines.extend([
+        "    fi",
+        "  fi",
+        "fi",
+    ])
     for name in names:
         lines.append("echo '%s-FILE %s'; cat %s.out" % (TAG, name, name))
     return "\n".join(lines) + "\n"
@@ -208,31 +317,81 @@ def _split_files(output):
     return {name: "\n".join(lines).strip() for name, lines in files.items()}
 
 
-def _recover_state(scn, run, image, state):
+def _parse_recovery_outcome(scn, output, rules=None):
+    active_rules = scn.rules if rules is None else rules
+    status, files = _statuses(output), _split_files(output)
+    chk_rc = status.get("chk")
+    mnt_rc = status.get("mount")
+    rec_rc = status.get("recover")
+    reasons = []
+    if chk_rc != 0:
+        reasons.append("chkqnx6fs failed (status %s)" % chk_rc)
+    elif mnt_rc != 0:
+        reasons.append("mount failed (status %s)" % mnt_rc)
+    else:
+        if scn.recover and rec_rc != 0:
+            reasons.append("recover command failed (status %s)" % rec_rc)
+        for i, rule in enumerate(active_rules):
+            rc = status.get("rule%d" % i)
+            if rc is None:
+                reasons.append("rule %r did not finish" % rule.name)
+            elif rc >= 126:
+                reasons.append("rule %r could not run (status %d)" % (rule.name, rc))
+    result = {"analysed": not reasons,
+              "chkqnx6fs": {"status": chk_rc, "output": files.get("chk", "")},
+              "mount": {"status": mnt_rc, "output": files.get("mount", "")},
+              "recover": {"status": rec_rc, "output": files.get("recover", "")},
+              "rules": {}}
+    if reasons:
+        result["unanalysed_reason"] = "; ".join(reasons)
+    for i, rule in enumerate(active_rules):
+        rc = status.get("rule%d" % i)
+        result["rules"][rule.name] = {"ok": rc == 0, "status": rc,
+                                      "output": files.get("rule%d" % i, "")}
+    return result, status, files
+
+
+def _recover_state(scn, run, image, state, do_retry=True):
     """Boot a fresh guest on one disk image and collect the outcome of every rule."""
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(run)
     overlay = os.path.join(run, "state.qcow2")  # recovery may write; the state itself stays intact
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", state, "-F", "raw", overlay],
                    check=True)
-    guest = Guest(run, image, plain_disk(overlay, "qcow2"), smp=1).start()
     try:
-        guest.push(scn.files, GUEST_BIN)
-        _rc, output = guest.run_script("recover.sh", _recover_script(scn))
+        guest = Guest(run, image, plain_disk(overlay, "qcow2"), smp=1).start()
+        try:
+            guest.push(scn.files, GUEST_BIN)
+            _rc, output = guest.run_script("recover.sh",
+                                           _recover_script(scn, run_retry=bool(do_retry and scn.retry)))
+        finally:
+            guest.kill()
+            _unlink_quiet(os.path.join(run, "sys.qcow2"))
+        result, status, files = _parse_recovery_outcome(scn, output)
+        if do_retry and scn.retry and result["analysed"]:
+            retry_command = {"status": status.get("retry"), "output": files.get("retry", "")}
+            if retry_command["status"] not in scn.retry_statuses:
+                result["retry"] = {"analysed": False, "retry_command": retry_command,
+                                   "unanalysed_reason": "retry exit status was outside the accepted codes"}
+                return result
+            # Cold-boot a second fresh guest on the post-retry overlay to verify durability.
+            retry_run = os.path.join(run, "retry")
+            os.makedirs(retry_run, exist_ok=True)
+            retry_guest = Guest(retry_run, image, plain_disk(overlay, "qcow2"), smp=1).start()
+            try:
+                retry_guest.push(scn.files, GUEST_BIN)
+                _rrc, rout = retry_guest.run_script(
+                    "retry_check.sh", _recover_script(scn, rules=scn.retry_rules, run_retry=False))
+            finally:
+                retry_guest.kill()
+                _unlink_quiet(os.path.join(retry_run, "sys.qcow2"))
+            retry_res, _, _ = _parse_recovery_outcome(scn, rout, rules=scn.retry_rules)
+            retry_res["command"] = scn.retry
+            retry_res["retry_command"] = retry_command
+            result["retry"] = retry_res
+        return result
     finally:
-        guest.kill()
-    status, files = _statuses(output), _split_files(output)
-    result = {"analysed": status.get("chk") == 0 and status.get("mount") == 0,
-              "chkqnx6fs": {"status": status.get("chk"), "output": files.get("chk", "")},
-              "mount": {"status": status.get("mount"), "output": files.get("mount", "")},
-              "recover": {"status": status.get("recover"), "output": files.get("recover", "")},
-              "rules": {}}
-    for i, rule in enumerate(scn.rules):
-        rc = status.get("rule%d" % i)
-        result["rules"][rule.name] = {"ok": rc == 0, "status": rc,
-                                      "output": files.get("rule%d" % i, "")}
-    os.remove(overlay)
-    return result
+        _unlink_quiet(overlay)
 
 
 def recover_one(scn, out_dir, image, sid):
@@ -255,6 +414,34 @@ def recover(scn, out_dir, image, states, jobs, say):
 
 # ---------------------------------------------------------------- live power cut
 
+def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
+    probe = ("if grep -q 'E\tcut\t' %s/run.out 2>/dev/null; then echo PAUSED; "
+             "elif grep -q '%s workload' %s/%s.out 2>/dev/null; then echo DONE; "
+             "else echo WAIT; fi" % (GUEST_DIR, TAG, GUEST_DIR, script))
+    for _ in range(400):
+        _rc, out = guest.run(probe)
+        reached = out.decode("utf-8", "replace").strip()
+        if reached in ("PAUSED", "DONE"):
+            break
+        time.sleep(0.3)
+    else:
+        raise PipelineError("guest stalled while waiting for a cut")
+    local = os.path.join(run, "run.out")
+    guest.fetch(GUEST_DIR + "/run.out", local)
+    with open(local, "rb") as f:
+        tr = trace.parse(f.read())
+    if after_call is not None:
+        if reached != "PAUSED" or len(tr.calls) != after_call or not any(
+            e.name == "cut" for e in tr.events
+        ):
+            raise PipelineError("cut after call %d was not reached (trace has %d calls)"
+                                % (after_call, len(tr.calls)))
+        if wait_timer:
+            say("live cut: waiting for the periodic snapshot")
+            time.sleep(SNAPSHOT_WAIT)
+    return tr
+
+
 def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print):
     """A real power cut. Nothing is forced and nothing is reconstructed.
 
@@ -272,36 +459,17 @@ def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print):
     say("live cut: running the workload on a fresh QNX guest, to be stopped after call %d"
         % after_call)
     guest = Guest(run, image, plain_disk(data)).start()
-    reached = "WAIT"
     try:
         guest.push({**_target_tools(), **scn.files}, GUEST_BIN)
         guest.start_script("cut.sh", _workload_script(scn, "BLACKOUT_CUT_BEFORE=%d" % (after_call + 1)))
-        probe = ("if grep -q 'E\tcut\t' %s/run.out 2>/dev/null; then echo PAUSED; "
-                 "elif grep -q '%s workload' %s/cut.sh.out 2>/dev/null; then echo DONE; "
-                 "else echo WAIT; fi" % (GUEST_DIR, TAG, GUEST_DIR))
-        for _ in range(400):
-            _rc, out = guest.run(probe)
-            reached = out.decode("utf-8", "replace").strip()
-            if reached in ("PAUSED", "DONE"):
-                break
-            time.sleep(0.3)
-        if reached == "PAUSED":
-            guest.fetch(GUEST_DIR + "/run.out", os.path.join(run, "run.out"))
-            if wait_timer:
-                say("live cut: leaving the guest alone for %d s so the periodic snapshot lands"
-                    % SNAPSHOT_WAIT)
-                time.sleep(SNAPSHOT_WAIT)
+        tr = _stop_for_cut(guest, run, "cut.sh", after_call, wait_timer, say)
     finally:
         guest.kill()  # the power cut
-    if reached != "PAUSED":
-        raise PipelineError("live cut: the workload %s without reaching call %d"
-                            % ("finished" if reached == "DONE" else "stalled", after_call + 1))
+        _unlink_quiet(os.path.join(run, "sys.qcow2"))
     say("live cut: QEMU killed; booting a fresh QNX guest on the disk it left")
-    with open(os.path.join(run, "run.out"), "rb") as f:
-        tr = trace.parse(f.read())
-    result = _recover_state(scn, os.path.join(run, "recover"), image, data)
+    result = _recover_state(scn, os.path.join(run, "recover"), image, data, do_retry=False)
     result.update({"after_call": after_call, "waited_for_timer": wait_timer,
-                   "program_output": tr.program_output()})
+                   "program_output": tr.program_output(), "acks": tr.acknowledgments(scn.acks)})
     return result
 
 
@@ -336,10 +504,23 @@ def link_live(doc):
     timeline = model.Model(len(calls), [c["k"] for c in calls if c["own_sync"]])
     rules = doc["scenario"]["rules"]
     done = {(c["after_call"], c["waited_for_timer"]): c for c in doc.get("live_cuts", [])}
+    observed = {}
     for cut in done.values():
         # Which reconstructed states does the observed outcome agree with, among those the
         # model allows for a cut at this point?
         t = cut["after_call"]
+        acks = cut.get("acks")
+        if acks is None:  # older runs kept the output captured before the cut
+            patterns = doc["scenario"].get("acks", {})
+            acks = trace.Trace([], [], [trace.Output(t, cut.get("program_output", ""))]).acknowledgments(patterns)
+        expected = {model.ack_key(a["name"], a.get("id")): ack_label(a)
+                    for a in doc["acks"] if a["after_call"] <= t}
+        actual = {model.ack_key(a["name"], a.get("id")): ack_label(a)
+                  for a in acks if a["after_call"] <= t}
+        observed[(t, cut["waited_for_timer"])] = set(actual)
+        cut["ack_differences"] = (
+            sorted("missing " + expected[key] for key in expected.keys() - actual.keys())
+            + sorted("unexpected " + actual[key] for key in actual.keys() - expected.keys()))
         cut["allowed_calls"] = [k for k in range(timeline.last_sync(t), t + 1) if states[k]]
         usable = [k for k in cut["allowed_calls"]
                   if cut["analysed"] and doc["states"][states[k]]["analysed"]]
@@ -363,6 +544,8 @@ def link_live(doc):
         expected = f["calls"][0]
         if not cut["analysed"]:
             status = "not analysed"
+        elif f.get("ack") and model.ack_key(f["ack"], f.get("operation_id")) not in observed[plan]:
+            status = "ack missing"
         elif expected in cut["matching_calls"] or \
                 any(states[k] == states[expected] for k in cut["matching_calls"]):
             status = "confirmed"
@@ -381,6 +564,16 @@ def _store_live(doc, result):
     doc["live_cuts"] = sorted(cuts, key=lambda c: (c["after_call"], c["waited_for_timer"]))
 
 
+def _live_anomalies(result):
+    if not result["analysed"]:
+        return ["Live cut after call %d · %s" %
+                (result["after_call"], result.get("unanalysed_reason", "evidence unavailable"))]
+    if not result["matching_calls"]:
+        return ["Live cut after call %d · observed output and verdicts match none of the allowed states."
+                % result["after_call"]]
+    return []
+
+
 def cut(out_dir, image, after_call, wait_timer=False, say=print):
     """Run one live power cut against a saved run and add it to that run's reports."""
     shown_dir, out_dir = out_dir, os.path.abspath(out_dir)
@@ -393,6 +586,7 @@ def cut(out_dir, image, after_call, wait_timer=False, say=print):
     _store_live(doc, result)
     judge_doc(doc)
     write_reports(doc, out_dir, shown_dir)
+    _note_anomalies(out_dir, _live_anomalies(result), say)
     return doc, result
 
 
@@ -412,13 +606,100 @@ def confirm(out_dir, image, jobs=2, say=print):
         return doc
     scn = scenario_of(doc, out_dir)
     say("confirm: %d live power cut(s) to run" % len(plans))
+    failures = []
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        results = list(pool.map(lambda p: live_cut(scn, out_dir, image, p[0], p[1], say), plans))
-    for result in results:
-        _store_live(doc, result)
+        futures = {pool.submit(live_cut, scn, out_dir, image, k, wait, say): (k, wait) for k, wait in plans}
+        for future in as_completed(futures):
+            try:
+                result = future.result()
+            except (PipelineError, GuestError, OSError, ValueError, subprocess.SubprocessError) as exc:
+                failures.append("call %d: %s" % (futures[future][0], exc))
+                continue
+            _store_live(doc, result)
+            judge_doc(doc)
+            write_reports(doc, out_dir, shown_dir)
+            _note_anomalies(out_dir, _live_anomalies(result), say)
+    if failures:
+        raise PipelineError("some live cuts could not run: " + ", ".join(failures))
+    return doc
+
+
+def applicable_rules(scn, acks, cut_after):
+    observed = {model.ack_key(a["name"], a.get("id"))
+                for a in acks if a["after_call"] <= cut_after}
+    return [rule for rule in scn.rules if not rule.after_ack
+            or model.ack_key(rule.after_ack, rule.operation_id) in observed]
+
+
+def recovery_cut(out_dir, image, state_after, recovery_after=None, workload_cut=None,
+                 wait_timer=False, say=print):
+    """Start recovery from one rebuilt state, and optionally kill its VM at a traced call."""
+    shown_dir, out_dir = out_dir, os.path.abspath(out_dir)
+    with open(os.path.join(out_dir, "results.json")) as f:
+        doc = judge_doc(json.load(f))
+    scn = scenario_of(doc, out_dir)
+    if not scn.recover:
+        raise PipelineError("this scenario needs a recovery command")
+    calls = doc["calls"]
+    timeline = model.Model(len(calls), [c["k"] for c in calls if c["own_sync"]])
+    workload_cut = state_after if workload_cut is None else workload_cut
+    if not 0 <= state_after <= workload_cut <= len(calls) or timeline.last_sync(workload_cut) > state_after:
+        raise PipelineError("the selected disk state is unreachable at that workload cut")
+    sid = calls[state_after - 1]["state"] if state_after else doc["initial_state"]
+    if not sid or not doc["states"][sid]["analysed"]:
+        raise PipelineError("the selected disk state must have been analysed")
+    if recovery_after is not None and recovery_after < 0:
+        raise PipelineError("the recovery cut must be after call 0 or later")
+
+    root = os.path.join(out_dir, "recovery-cuts")
+    os.makedirs(root, exist_ok=True)
+    run = tempfile.mkdtemp(prefix="trial-", dir=root)
+    data = os.path.join(run, "data.raw")
+    subprocess.run(["cp", "--sparse=always", os.path.join(out_dir, "states", sid + ".raw"),
+                    data], check=True)
+    guest = Guest(run, image, plain_disk(data), smp=1).start()
+    try:
+        guest.push({**_target_tools(), **scn.files}, GUEST_BIN)
+        rc, output = guest.run("chmod +x %s/* && chkqnx6fs %s && mount -t qnx6 %s %s"
+                               % (GUEST_BIN, disk.GUEST_FS_DEV, disk.GUEST_FS_DEV,
+                                  _sh_quote(scn.mount)))
+        if rc:
+            raise PipelineError("could not mount the state for recovery: " + output.decode(errors="replace"))
+        stop = 2147483647 if recovery_after is None else recovery_after + 1
+        script = ("cd %s || exit 97\nexport PATH=%s:$PATH\n"
+                  "BLACKOUT_ROOT=%s BLACKOUT_TRACE=%s/run.out BLACKOUT_CUT_BEFORE=%d "
+                  "LD_PRELOAD=%s/libblackout.so sh -c %s > run.out 2>&1\n"
+                  "echo '%s workload '$?\n") % (
+                      GUEST_DIR, GUEST_BIN, _sh_quote(scn.mount), GUEST_DIR, stop,
+                      GUEST_BIN, _sh_quote(scn.recover), TAG)
+        guest.start_script("recovery.sh", script)
+        tr = _stop_for_cut(guest, run, "recovery.sh", recovery_after, wait_timer, say)
+        if recovery_after is None:
+            _, output = guest.run("cat %s/recovery.sh.out" % GUEST_DIR)
+            if _statuses(output).get("workload") != 0:
+                raise PipelineError("tracing the recovery command failed: " + tr.program_output())
+    finally:
+        guest.kill()
+        _unlink_quiet(os.path.join(run, "sys.qcow2"))
+        if recovery_after is None:
+            _unlink_quiet(data)
+    if recovery_after is None:
+        return doc, tr
+
+    checked = replace(scn, rules=applicable_rules(scn, doc["acks"], workload_cut))
+    result = _recover_state(checked, os.path.join(run, "reboot"), image, data, do_retry=False)
+    result.update({"trial": os.path.basename(run), "state_after": state_after, "workload_cut": workload_cut,
+                   "recovery_after": recovery_after, "waited_for_timer": wait_timer,
+                   "interrupted_recovery": tr.program_output()})
+    result["violations"] = [
+        {"rule": rule.name, "rule_template": rule.template, "operation_id": rule.operation_id}
+        for rule in checked.rules if result["analysed"] and not result["rules"][rule.name]["ok"]]
+    doc.setdefault("recovery_cuts", []).append(result)
     judge_doc(doc)
     write_reports(doc, out_dir, shown_dir)
-    return doc
+    if result["chkqnx6fs"]["status"] not in (0, None):
+        _note_anomalies(out_dir, ["Recovery cut %s · %s" % (result["trial"], result["unanalysed_reason"])], say)
+    return doc, result
 
 
 # ---------------------------------------------------------------- judge and report
@@ -428,64 +709,100 @@ def judge_doc(doc):
     calls = doc["calls"]
     states = [doc["initial_state"]] + [c["state"] for c in calls]
     sync_points = [c["k"] for c in calls if c["own_sync"]]
-    acks = {a["name"]: a["after_call"] for a in doc["acks"]}
-    rules = [scenario.Rule(r["name"], r["check"], r["after_ack"]) for r in doc["scenario"]["rules"]]
-    verdict = model.judge(len(calls), states, sync_points, acks, rules, doc["states"])
+    acks = {model.ack_key(a["name"], a.get("id")): a["after_call"] for a in doc["acks"]}
+    rules = [scenario.Rule.from_json(r) for r in doc["scenario"]["rules"]]
+    retry_rules = [scenario.Rule.from_json(r) for r in doc["scenario"].get("retry_rules", [])]
+    released = {e["after_call"] for e in doc.get("events", [])
+                if e["name"] == "release" and " settles=" in e["detail"]}
+    missing = {c["k"]: c.get("snapshot_error") or "snapshot marker missing"
+               for c in calls if c.get("snapshot_error") or
+               (c["state"] is None and (not c.get("under_hold") or c["k"] in released))}
+    verdict = model.judge(len(calls), states, sync_points, acks, rules, doc["states"],
+                          workload_status=doc.get("workload_status", 0),
+                          retry_rules=retry_rules or None,
+                          retry_statuses=doc["scenario"].get("retry_statuses", [0]),
+                          missing_snapshots=missing)
     timeline = model.Model(len(calls), sync_points)
     for rule in doc["scenario"]["rules"]:
         # The first k whose state the rule must hold on; None when its ack never went out.
         if not rule["after_ack"]:
             rule["applies_from"] = 0
-        elif rule["after_ack"] in acks:
-            rule["applies_from"] = timeline.last_sync(acks[rule["after_ack"]])
         else:
-            rule["applies_from"] = None
+            ack = acks.get(model.ack_key(rule["after_ack"], rule.get("operation_id")))
+            rule["applies_from"] = timeline.last_sync(ack) if ack is not None else None
     doc["not_analysed"] = sorted(sid for sid, r in doc["states"].items() if not r["analysed"])
     doc["pairs_checked"] = verdict.pairs_checked
     doc["pairs_unanalysed"] = verdict.pairs_unanalysed
     doc["findings"] = [f.to_json() for f in verdict.findings]
     doc["notes"] = verdict.notes
+    doc["missing_snapshots"] = [{"call": k, "reason": reason} for k, reason in sorted(missing.items())]
+    doc["incomplete"] = verdict.incomplete + [
+        "Call %d could not be reconstructed (%s)." % (k, reason) for k, reason in sorted(missing.items())]
     doc.setdefault("live_cuts", [])
     link_live(doc)
+    for cut in doc["live_cuts"]:
+        if not cut["analysed"] or not cut["matching_calls"]:
+            doc["incomplete"].append("Live cut after call %d%s lacks a matching analysed state."
+                                     % (cut["after_call"], " with timer wait" if cut["waited_for_timer"] else ""))
+        if cut["ack_differences"]:
+            doc["incomplete"].append("Live cut after call %d observed different acknowledgments (%s)."
+                                     % (cut["after_call"], ", ".join(cut["ack_differences"])))
+    for cut in doc.get("recovery_cuts", []):
+        if not cut["analysed"]:
+            doc["incomplete"].append("Recovery cut %s could not be analysed (%s)."
+                                     % (cut["trial"], cut.get("unanalysed_reason", "unknown cause")))
     return doc
 
 
 def write_reports(doc, out_dir, shown_dir=None):
     """results.json, report.html and junit.xml. shown_dir is how replay commands name the run."""
-    shown = shown_dir or out_dir
+    shown = os.fspath(shown_dir or out_dir)
     doc["results_dir"] = shown
-    with open(os.path.join(out_dir, "results.json"), "w") as f:
-        json.dump(doc, f, indent=2)
-    with open(os.path.join(out_dir, "report.html"), "w", encoding="utf-8") as f:
-        f.write(report.render_html(doc, shown))
-    with open(os.path.join(out_dir, "junit.xml"), "w", encoding="utf-8") as f:
-        f.write(report.render_junit(doc, shown))
+    _write_atomic(os.path.join(out_dir, "results.json"), json.dumps(doc, indent=2) + "\n")
+    _write_atomic(os.path.join(out_dir, "report.html"), report.render_html(doc, shown))
+    _write_atomic(os.path.join(out_dir, "junit.xml"), report.render_junit(doc, shown))
 
 
 def run(scn, out_dir, image, jobs=4, say=print):
     shown_dir, out_dir = out_dir, os.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)
+    if os.listdir(out_dir):
+        raise PipelineError("output directory already contains files: %s" % shown_dir)
+    # Claim even a caller-provided empty directory before writing any artifacts.
+    try:
+        with open(os.path.join(out_dir, ".blackout-run"), "x"):
+            pass
+    except FileExistsError as exc:
+        raise PipelineError("another run already claimed %s" % shown_dir) from exc
     rec = record(scn, out_dir, image, say)
-    tr, states, log_stats = rebuild(scn, out_dir, rec, say)
+    tr, states, log_stats, issues = rebuild(scn, out_dir, rec, say)
+    acks = tr.acknowledgments(scn.acks)
+    rule_templates = [rule.to_json() for rule in scn.rules]
+    scn = replace(scn, rules=expand_rules(scn.rules, acks), files={
+        name: os.path.join(out_dir, "files", name) for name in scn.files})
     results = recover(scn, out_dir, image, states, jobs, say)
-    acks = tr.find_acks(scn.acks)
     doc = {
-        "blackout": 1,
+        "blackout": 2,
         "scenario": scn.to_json(),
+        "rule_templates": rule_templates,
         "target": {"os": "QNX 8.0", "arch": "x86_64", "filesystem": "fs-qnx6", "machine": "QEMU"},
         "workload_status": rec["workload_status"],
         "program_output": tr.program_output(),
         "calls": [{"k": c.k, "name": c.name, "detail": c.detail, "ret": c.ret, "errno": c.errno,
-                   "own_sync": c.own_sync, "under_hold": c.held, "state": states[c.k]}
+                   "own_sync": c.own_sync, "under_hold": c.held, "state": states[c.k],
+                   **({"snapshot_error": issues[c.k]} if c.k in issues else {})}
                   for c in tr.calls],
         "initial_state": states[0],
         "events": [{"after_call": e.after_call, "name": e.name, "detail": e.detail} for e in tr.events],
-        "acks": [{"name": n, "after_call": t} for n, t in sorted(acks.items(), key=lambda kv: kv[1])],
+        "acks": acks,
         "write_log": log_stats,
         "states": results,
     }
     judge_doc(doc)
     write_reports(doc, out_dir, shown_dir)
+    _note_anomalies(out_dir, ["State %s · %s" % (sid, outcome["unanalysed_reason"])
+                              for sid, outcome in results.items()
+                              if outcome["chkqnx6fs"]["status"] not in (0, None)], say)
     return doc
 
 
@@ -497,15 +814,62 @@ def compare(dir_a, dir_b, out_path=None):
             docs.append(judge_doc(json.load(f)))
     if out_path is None:
         out_path = os.path.join(os.path.dirname(dir_a.rstrip("/")),
-                                "compare-%s-and-%s.html" % (docs[0]["scenario"]["name"],
-                                                            docs[1]["scenario"]["name"]))
+                                "compare-%s-and-%s.html" % tuple(
+                                    os.path.basename(os.path.abspath(d)) for d in (dir_a, dir_b)))
     here = os.path.dirname(os.path.abspath(out_path))
     links = [os.path.relpath(os.path.join(os.path.abspath(d), "report.html"), here)
              for d in (dir_a, dir_b)]
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(report.render_compare(docs[0], docs[1], dir_a.rstrip("/"), dir_b.rstrip("/"),
-                                      links[0], links[1]))
+    _write_atomic(out_path, report.render_compare(docs[0], docs[1], dir_a.rstrip("/"),
+                                                  dir_b.rstrip("/"), links[0], links[1]))
     return out_path
+
+
+def check_regression(baseline, candidate):
+    """Compare rule and operation identities independently of call positions."""
+    def contract(doc):
+        scn = doc["scenario"]
+        fields = ("workload", "setup", "recover", "retry", "mount", "disk_mib", "acks")
+        return ([scn.get(field) for field in fields], doc.get("target"),
+                scn.get("retry_statuses", [0]),
+                [scenario.Rule.from_json(r).to_json()
+                 for r in doc.get("rule_templates", scn["rules"])],
+                [scenario.Rule.from_json(r).to_json() for r in scn.get("retry_rules", [])])
+
+    def ack_ids(doc):
+        return {(a["name"], a.get("id", "")) for a in doc["acks"]}
+
+    def recovery_coverage(doc):
+        return {(cut["waited_for_timer"], frozenset(cut["rules"]))
+                for cut in doc.get("recovery_cuts", []) if cut["analysed"]}
+
+    def evidence(doc):
+        ordinary = {(f["class"], f.get("rule_template") or f["rule"], f.get("operation_id") or "",
+                     f["certain"]) for f in doc["findings"]}
+        for cut in doc.get("recovery_cuts", []):
+            ordinary.update(("recovery cut", f.get("rule_template") or f["rule"],
+                             f.get("operation_id") or "", True) for f in cut["violations"])
+        return ordinary
+
+    if contract(baseline) != contract(candidate):
+        return 2, ["Scenario contracts differ. Use the same workload, acknowledgment patterns, and checks."]
+    if baseline["incomplete"] or baseline["not_analysed"] or candidate["incomplete"] or candidate["not_analysed"]:
+        return 3, ["Comparison needs complete evidence from both runs."]
+    missing = ack_ids(baseline) - ack_ids(candidate)
+    if missing:
+        return 3, ["Candidate is missing acknowledgment %s%s." % (name, (" for " + op) if op else "")
+                   for name, op in sorted(missing)]
+    candidate_trials = recovery_coverage(candidate)
+    if any(not any(waited == candidate_wait and rules <= candidate_rules
+                   for candidate_wait, candidate_rules in candidate_trials)
+           for waited, rules in recovery_coverage(baseline)):
+        return 3, ["Candidate is missing recovery-cut coverage present in the baseline."]
+    old = evidence(baseline)
+    regressions = {(cls, rule, op) for cls, rule, op, certain in evidence(candidate) - old
+                   if certain or (cls, rule, op, True) not in old}
+    if regressions:
+        return 1, ["New %s for %s%s." % (cls, rule, (" [id=%s]" % op) if op else "")
+                   for cls, rule, op in sorted(regressions)]
+    return 0, ["No new durability findings. Candidate covers the baseline acknowledgments."]
 
 
 def rereport(out_dir):
@@ -525,36 +889,154 @@ def replay(out_dir, which, image, command=None, say=print):
         doc = json.load(f)
     scn = doc["scenario"]
     by_call = {0: doc["initial_state"], **{c["k"]: c["state"] for c in doc["calls"]}}
-    sid = by_call.get(int(which)) if which.isdigit() else None
-    if sid is None:
-        matches = [s for s in doc["states"] if s.startswith(which)]
-        if len(matches) != 1:
-            raise PipelineError("no single state matches %r; use a call number or a state id" % which)
-        sid = matches[0]
+    trial = next((cut for cut in doc.get("recovery_cuts", []) if cut["trial"] == which), None)
+    if trial:
+        sid = which
+        base = os.path.join(out_dir, "recovery-cuts", which, "data.raw")
+    else:
+        sid = by_call.get(int(which)) if which.isdigit() else None
+        if sid is None:
+            matches = [s for s in doc["states"] if s.startswith(which)]
+            if len(matches) != 1:
+                raise PipelineError("no single state matches %r; use a call number, state ID or trial ID" % which)
+            sid = matches[0]
+        base = os.path.join(out_dir, "states", sid + ".raw")
 
     files = scenario_of(doc, out_dir).files
-    run_dir = os.path.join(out_dir, "replay", sid)
-    shutil.rmtree(run_dir, ignore_errors=True)
-    os.makedirs(run_dir)
+    root = os.path.join(out_dir, "replay")
+    os.makedirs(root, exist_ok=True)
+    run_dir = tempfile.mkdtemp(prefix=sid + "-", dir=root)
     overlay = os.path.join(run_dir, "state.qcow2")
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b",
-                    os.path.join(out_dir, "states", sid + ".raw"), "-F", "raw", overlay], check=True)
+                    base, "-F", "raw", overlay], check=True)
     say("replay: booting QNX 8.0 on state %s" % sid)
     guest = Guest(run_dir, image, plain_disk(overlay, "qcow2")).start()
     try:
         if files:
             guest.push(files, GUEST_BIN)
-        guest.run("chmod +x %s/*; mount -t qnx6 %s %s" % (GUEST_BIN, disk.GUEST_FS_DEV, scn["mount"]))
+        rc, output = guest.run("chmod +x %s/* 2>/dev/null; mount -t qnx6 %s %s"
+                               % (GUEST_BIN, disk.GUEST_FS_DEV, _sh_quote(scn["mount"])))
+        if rc:
+            raise PipelineError("replay could not mount the disk: " + output.decode(errors="replace"))
         say("replay: the disk is mounted at %s, exactly as the power cut left it." % scn["mount"])
         if scn["recover"]:
             say("replay: recovery has NOT been run. The scenario's recovery command is:  %s"
                 % scn["recover"])
         if command:
-            rc, output = guest.run("cd %s; PATH=%s:$PATH; %s" % (scn["mount"], GUEST_BIN, command))
+            rc, output = guest.run("cd %s; PATH=%s:$PATH; %s"
+                                   % (_sh_quote(scn["mount"]), GUEST_BIN, command))
             print(output.decode("utf-8", "replace"), end="")
             return rc
         say("replay: leave the shell with 'exit'; nothing you do here changes the saved state.")
-        guest.shell("cd %s; PATH=%s:$PATH exec sh -l" % (scn["mount"], GUEST_BIN))
+        guest.shell("cd %s; PATH=%s:$PATH exec sh -l" % (_sh_quote(scn["mount"]), GUEST_BIN))
     finally:
         guest.kill()
+        _unlink_quiet(os.path.join(run_dir, "sys.qcow2"))
+        _unlink_quiet(overlay)
     return 0
+
+
+def doctor():
+    """Check host prerequisites (QNX SDP, qcc, QEMU, blklogwrites, KVM, guest image, build)."""
+    checks = []
+
+    def add(name, ok, detail, fix=""):
+        checks.append({"name": name, "ok": ok, "detail": detail, "fix": fix})
+
+    qnx_base = os.environ.get("QNX_BASE") or os.path.expanduser("~/qnx800")
+    env_script = os.path.join(qnx_base, "qnxsdp-env.sh")
+    has_env = os.path.isfile(env_script)
+    add("qnx_sdp", has_env,
+        "found at %s" % env_script if has_env else "not found at %s" % qnx_base,
+        "" if has_env else "install QNX SDP 8.0 (QNX Everywhere) or set QNX_BASE")
+
+    def run_cmd(args, use_sdp=False):
+        if use_sdp and has_env:
+            cmd = ". %s >/dev/null 2>&1 && %s" % (_sh_quote(env_script),
+                                                  " ".join(_sh_quote(a) for a in args))
+            return subprocess.run(["bash", "-c", cmd], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return subprocess.run(args, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    # qcc compile check
+    qcc_ok = False
+    qcc_detail = "qcc is not on PATH"
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "hello.c")
+        out = os.path.join(tmp, "hello")
+        with open(src, "w") as f:
+            f.write('#include <stdio.h>\nint main(void){puts("ok");return 0;}\n')
+        try:
+            proc = run_cmd(["qcc", "-Vgcc_ntox86_64", "-o", out, src], use_sdp=True)
+            if proc.returncode == 0 and os.path.isfile(out):
+                qcc_ok = True
+                qcc_detail = "qcc builds for QNX x86_64"
+            else:
+                qcc_detail = proc.stdout.decode("utf-8", "replace").strip().splitlines()[0] \
+                    if proc.stdout else "qcc failed"
+        except FileNotFoundError:
+            pass
+    add("qcc", qcc_ok, qcc_detail,
+        "" if qcc_ok else "source %s/qnxsdp-env.sh" % qnx_base)
+
+    # mkqnximage
+    mk_proc = run_cmd(["bash", "-c", "command -v mkqnximage"], use_sdp=True)
+    mk_ok = mk_proc.returncode == 0 and bool(mk_proc.stdout.strip())
+    add("mkqnximage", mk_ok,
+        "found" if mk_ok else "not on PATH",
+        "" if mk_ok else "included with QNX SDP 8.0; source qnxsdp-env.sh")
+
+    # QEMU + blklogwrites + tools
+    qemu = shutil.which("qemu-system-x86_64")
+    if qemu:
+        ver = run_cmd([qemu, "--version"]).stdout.decode("utf-8", "replace").splitlines()
+        add("qemu", True, ver[0] if ver else qemu)
+        fmts = run_cmd([qemu, "-drive", "format=help"]).stdout.decode("utf-8", "replace").split()
+        has_blw = "blklogwrites" in fmts
+        add("blklogwrites", has_blw,
+            "supported" if has_blw else "not supported by this QEMU build",
+            "" if has_blw else "install QEMU 4.0 or newer with blklogwrites enabled")
+    else:
+        add("qemu", False, "qemu-system-x86_64 not found",
+            "sudo apt-get install -y qemu-system-x86 qemu-utils")
+        add("blklogwrites", False, "cannot check without QEMU",
+            "install qemu-system-x86")
+
+    for tool in ("qemu-img", "qemu-io"):
+        found = shutil.which(tool)
+        add(tool, bool(found), "found" if found else "not installed",
+            "" if found else "sudo apt-get install -y qemu-utils")
+
+    # KVM
+    if not os.path.exists("/dev/kvm"):
+        add("kvm", False, "/dev/kvm does not exist", "enable hardware virtualisation")
+    elif os.access("/dev/kvm", os.R_OK | os.W_OK):
+        add("kvm", True, "/dev/kvm is readable and writable")
+    else:
+        user = os.environ.get("USER", "")
+        try:
+            in_group = user in grp.getgrnam("kvm").gr_mem
+        except KeyError:
+            in_group = False
+        if in_group:
+            add("kvm", True, "%s is in group kvm (log in again or open a fresh session)" % user)
+        else:
+            add("kvm", False, "/dev/kvm is not accessible to %s" % (user or "current user"),
+                "sudo usermod -aG kvm $USER")
+
+    # Local guest image and target build
+    try:
+        GuestImage.locate()
+        add("guest_image", True, "QNX guest image ready")
+    except GuestError as exc:
+        add("guest_image", False, str(exc), "./scripts/build-guest.sh")
+
+    build_dir = os.environ.get("BLACKOUT_TARGET_BUILD") or os.path.join(ROOT, "build", "qnx-x86_64")
+    built = all(os.path.isfile(os.path.join(build_dir, n))
+                for n in ("libblackout.so", "blackout-helper"))
+    add("target_build", built,
+        "built in %s" % build_dir if built else "missing libblackout.so or blackout-helper",
+        "" if built else "source %s/qnxsdp-env.sh && make" % qnx_base)
+
+    return {"ok": all(c["ok"] for c in checks), "checks": checks}

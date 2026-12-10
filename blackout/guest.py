@@ -13,6 +13,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 
@@ -21,8 +22,10 @@ GUEST_DIR = "/data/blackout"          # on the guest's system disk, never the di
 GUEST_BIN = GUEST_DIR + "/bin"
 MAC = "52:54:00:b6:2e:2d"
 
+_lock = threading.Lock()
 _live = set()
 _noted = set()
+_used_ports = set()
 
 
 class GuestError(Exception):
@@ -30,9 +33,10 @@ class GuestError(Exception):
 
 
 def _note(text):
-    if text not in _noted:
-        _noted.add(text)
-        print("blackout: " + text, file=sys.stderr)
+    with _lock:
+        if text not in _noted:
+            _noted.add(text)
+            print("blackout: " + text, file=sys.stderr)
 
 
 @dataclass(frozen=True)
@@ -72,10 +76,23 @@ def _acceleration():
     return ["-cpu", "max"], []
 
 
-def _free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def _reserve_port():
+    """Pick an unused loopback port and reserve it across worker threads until guest exit."""
+    with _lock:
+        for _ in range(32):
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            if port not in _used_ports:
+                _used_ports.add(port)
+                return port
+    raise GuestError("could not find a free local TCP port for QEMU")
+
+
+def _release_port(port):
+    if port is not None:
+        with _lock:
+            _used_ports.discard(port)
 
 
 def logged_disk(image_path, log_path):
@@ -115,35 +132,47 @@ class Guest:
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", self.image.disk,
                         "-F", "raw", os.path.join(self.run_dir, "sys.qcow2")], check=True)
         cpu, prefix = _acceleration()
-        self.port = _free_port()
-        args = ["qemu-system-x86_64", "-smp", str(self.smp), *cpu, "-m", self.memory,
-                "-drive", "file=sys.qcow2,if=ide,id=drv0",
-                "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22" % self.port,
-                "-device", "virtio-net-pci,netdev=net0,mac=" + MAC,
-                "-object", "rng-random,filename=/dev/urandom,id=rng0",
-                "-device", "virtio-rng-pci,rng=rng0",
-                "-kernel", self.image.kernel,
-                "-display", "none", "-serial", "file:console.out", "-monitor", "none",
-                "-pidfile", "qemu.pid", "-daemonize", *self.disk_args]
-        script = os.path.join(self.run_dir, "start.sh")
-        with open(script, "w") as f:
-            f.write("#!/bin/bash\ncd %s || exit 1\nexec %s\n"
-                    % (_quote(self.run_dir), " ".join(_quote(a) for a in args)))
-        os.chmod(script, 0o755)
-        proc = subprocess.run([*prefix, script], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        pidfile = os.path.join(self.run_dir, "qemu.pid")
-        for _ in range(100):
-            if os.path.exists(pidfile) and os.path.getsize(pidfile):
-                break
-            time.sleep(0.05)
-        else:
-            raise GuestError("QEMU did not start: %s"
-                             % proc.stdout.decode("utf-8", "replace").replace("\0", "").strip())
+        last_err = ""
+        for attempt in range(2):
+            self.port = _reserve_port()
+            args = ["qemu-system-x86_64", "-smp", str(self.smp), *cpu, "-m", self.memory,
+                    "-drive", "file=sys.qcow2,if=ide,id=drv0",
+                    "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22" % self.port,
+                    "-device", "virtio-net-pci,netdev=net0,mac=" + MAC,
+                    "-object", "rng-random,filename=/dev/urandom,id=rng0",
+                    "-device", "virtio-rng-pci,rng=rng0",
+                    "-kernel", self.image.kernel,
+                    "-display", "none", "-serial", "file:console.out", "-monitor", "none",
+                    "-pidfile", "qemu.pid", "-daemonize", *self.disk_args]
+            script = os.path.join(self.run_dir, "start.sh")
+            with open(script, "w") as f:
+                f.write("#!/bin/bash\ncd %s || exit 1\nexec %s\n"
+                        % (_quote(self.run_dir), " ".join(_quote(a) for a in args)))
+            os.chmod(script, 0o755)
+            proc = subprocess.run([*prefix, script], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            pidfile = os.path.join(self.run_dir, "qemu.pid")
+            for _ in range(100):
+                if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                    break
+                time.sleep(0.05)
+            else:
+                last_err = proc.stdout.decode("utf-8", "replace").replace("\0", "").strip()
+                _release_port(self.port)
+                self.port = None
+                if attempt == 0 and "hostfwd" in last_err.lower():
+                    continue
+                raise GuestError("QEMU did not start: %s" % last_err)
+            break
         with open(pidfile) as f:
             self.pid = int(f.read().strip())
-        _live.add(self)
-        self._wait_ssh()
+        with _lock:
+            _live.add(self)
+        try:
+            self._wait_ssh()
+        except Exception:
+            self.kill()
+            raise
         return self
 
     def _wait_ssh(self):
@@ -166,18 +195,28 @@ class Guest:
         except OSError:
             return False
 
-    def kill(self):
+    def kill(self, timeout=10.0):
         """The power cut: QEMU is killed, the guest gets no chance to shut down."""
-        _live.discard(self)
-        if self.pid is None:
-            return
+        with _lock:
+            _live.discard(self)
+        port, self.port = self.port, None
+        pid, self.pid = self.pid, None
         try:
-            os.kill(self.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        while self.alive():
-            time.sleep(0.02)
-        self.pid = None
+            if pid is None:
+                return
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                return
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except OSError:
+                    break
+                time.sleep(0.02)
+        finally:
+            _release_port(port)
 
     # -- talking to the guest --
 
@@ -224,7 +263,7 @@ class Guest:
         os.makedirs(stage)
         for name, src in files.items():
             shutil.copy(src, os.path.join(stage, name))
-        rc, out = self.run("mkdir -p " + dest)
+        rc, out = self.run("mkdir -p " + _quote(dest))
         if rc:
             raise GuestError("mkdir %s on the guest failed: %s" % (dest, out.decode(errors="replace")))
         srcs = [os.path.join(stage, n) for n in files]
@@ -255,5 +294,7 @@ def _quote(text):
 
 @atexit.register
 def _kill_leftovers():
-    for guest in list(_live):
+    with _lock:
+        leftovers = list(_live)
+    for guest in leftovers:
         guest.kill()

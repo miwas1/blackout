@@ -5,6 +5,8 @@ opened for append. The order of bytes in that file is the order things happened,
 output line that matches an ack pattern can be placed between two calls.
 """
 import re
+from bisect import bisect_left
+from itertools import accumulate
 from dataclasses import dataclass
 
 PREFIX = b"\x01BO\t"
@@ -36,6 +38,7 @@ class Event:
     pid: int
     name: str         # "hold" or "release"
     detail: str
+    flags: str = ""
 
 
 @dataclass
@@ -64,6 +67,29 @@ class Trace:
                     break
         return found
 
+    def acknowledgments(self, patterns):
+        """Capture the first occurrence of each named ack or each distinct operation ID."""
+        events = []
+        output = self.program_output()
+        ends = list(accumulate(len(out.text) for out in self.outputs))
+        for name, pattern in patterns.items():
+            rx = re.compile(pattern)
+            if "id" not in rx.groupindex:
+                first = self.find_acks({name: pattern})
+                if name in first:
+                    events.append({"name": name, "after_call": first[name]})
+                continue
+            seen = set()
+            for match in rx.finditer(output):
+                operation = match.group("id")
+                if not operation or operation in seen:
+                    continue
+                seen.add(operation)
+                delivered = max(match.end(), match.end("id"))
+                out = self.outputs[bisect_left(ends, delivered)]
+                events.append({"name": name, "id": operation, "after_call": out.after_call})
+        return sorted(events, key=lambda event: event["after_call"])
+
 
 def parse(data):
     calls, events, outputs = [], [], []
@@ -80,12 +106,12 @@ def parse(data):
             end = len(data)
         fields = data[start + 1:end].decode("utf-8", "replace").split("\t", 8)
         pos = end + 1
-        if len(fields) < 9:
-            continue
+        if len(fields) < 9 or end == len(data):
+            raise ValueError("incomplete Blackout trace record")
         _, pid, seq, kind, name, ret, err, flags, detail = fields
         if kind == "C":
             calls.append(Call(len(calls) + 1, int(pid), int(seq), name, int(ret), int(err),
                               "" if flags == "-" else flags, detail))
         else:
-            events.append(Event(len(calls), int(pid), name, detail))
+            events.append(Event(len(calls), int(pid), name, detail, flags))
     return Trace(calls, events, outputs)

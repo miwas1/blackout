@@ -1,9 +1,12 @@
 """Words for a verdict: the same sentences in the terminal, the HTML report and JUnit."""
+import shlex
+
 from . import model
 
 CLASS_BLURB = {
     model.OWN_SYNC: "The program's own sync makes a rule-breaking state durable. Always reproducible.",
-    model.ACKED: "The program said it was done, and a power cut can still come back without it.",
+    model.ACKED: "The program acknowledged the operation before the cut. Recovery breaks its durability rule.",
+    model.RETRY: "Retrying the request after recovery and rebooting again left the program breaking this rule.",
     model.TIMER: "Only the periodic snapshot can land here. Intermittent in the field.",
     model.BASELINE: "The rule is already broken before the workload starts.",
 }
@@ -42,21 +45,39 @@ def _between(ks, n):
 def finding_sentences(f, n):
     """Plain sentences saying when a finding happens. f is a finding from results.json."""
     cuts = cut_range(f["first_cut"], f["last_cut"], n)
-    k = f["calls"][0]
+    ks = f["calls"]
+    k = ks[0]
     if f["class"] == model.OWN_SYNC:
-        return ["The program's own sync at call %d makes this state durable." % k,
-                "A power cut %s comes back to it." % cuts]
+        if len(ks) == 1:
+            first_line = "The program's own sync at call %d makes this state durable." % k
+        else:
+            first_line = "The program's own syncs at %s make these states durable." % call_range(ks)
+        return [first_line, "A power cut %s comes back to it." % cuts]
     if f["class"] == model.ACKED:
-        first = "The ack '%s' went out after call %d." % (f["ack"], f["ack_after"])
+        operation = f.get("operation_id")
+        name = "%s [id=%s]" % (f["ack"], operation) if operation is not None else f["ack"]
+        first = "The acknowledgment '%s' went out after call %d." % (name, f["ack_after"])
         if f["certain"]:
-            where = ("the disk as it was before the workload" if k == 0
-                     else "the state after call %d" % k)
-            return [first, "A power cut %s comes back to %s, which lacks it." % (cuts, where)]
+            if len(ks) == 1:
+                where = ("the disk as it was before the workload" if k == 0
+                         else "the state after call %d" % k)
+            else:
+                where = "the states at %s" % call_range(ks)
+            return [first, "A power cut %s comes back to %s, where the rule fails." % (cuts, where)]
         return [first, "If the periodic snapshot last fired %s, a power cut %s comes back to a "
-                       "state that lacks it." % (_between(f["calls"], n), cuts)]
+                       "state that breaks the rule." % (_between(ks, n), cuts)]
+    if f["class"] == model.RETRY:
+        if f["certain"]:
+            where = ("the disk as it was before the workload" if ks == [0]
+                     else "the state after %s" % call_range(ks))
+            return ["After recovering %s, retrying the request and rebooting broke this rule." % where,
+                    "A power cut %s can reach this state." % cuts]
+        return ["After recovering a timer snapshot (%s), retrying the request and rebooting broke this rule."
+                % _between(ks, n),
+                "A power cut %s can reach this state." % cuts]
     if f["class"] == model.TIMER:
         return ["Only the periodic snapshot can make this state durable: it has to fire %s."
-                % _between(f["calls"], n),
+                % _between(ks, n),
                 "Then a power cut %s comes back to it." % cuts]
     return ["The rule already fails on the disk before the workload starts. Check the setup."]
 
@@ -78,17 +99,37 @@ def live_sentence(f):
                 "which the model also allows there." % (how, live["matching_calls"][0]))
     if live["status"] == "not analysed":
         return "A real power cut was tried. %s The disk it left could not be analysed." % how
+    if live["status"] == "ack missing":
+        return "The live rerun did not emit this acknowledgment before the cut. The finding remains unconfirmed."
     return ("A real power cut was tried. %s The guest came back to a state the model did not "
             "predict for that point." % how)
 
 
+def ack_label(event):
+    return "%s [id=%s]" % (event["name"], event["id"]) if "id" in event else event["name"]
+
+
+def replay_command(out_dir, call):
+    return shlex.join(["./bin/blackout", "replay", out_dir, str(call)])
+
+
 def headline(doc):
-    count = len(doc["findings"])
+    count = len(doc["findings"]) + sum(len(cut["violations"]) for cut in doc.get("recovery_cuts", []))
+    incomplete = doc.get("incomplete") or []
+    not_analysed = doc.get("not_analysed") or []
     if count:
-        return "%d finding%s: a power cut can leave this program in a state that breaks its rules." \
+        base = "%d finding%s: a power cut can leave this program in a state that breaks its rules." \
             % (count, "" if count == 1 else "s")
-    if doc["not_analysed"]:
-        return "No findings on the states that could be analysed; %d could not." % len(doc["not_analysed"])
+        if incomplete or not_analysed:
+            return base + " (Coverage is incomplete; see notes.)"
+        return base
+    if not_analysed and incomplete:
+        return ("Incomplete run: %d state(s) could not be analysed and %d check issue(s) occurred."
+                % (len(not_analysed), len(incomplete)))
+    if not_analysed:
+        return "No findings on the states that could be analysed; %d could not." % len(not_analysed)
+    if incomplete:
+        return "Incomplete run: %s" % incomplete[0]
     return "No findings. Every rule holds on every disk a power cut can leave in this run."
 
 
@@ -104,6 +145,7 @@ def cell_statuses(doc):
     """
     n = len(doc["calls"])
     states = [doc["initial_state"]] + [c["state"] for c in doc["calls"]]
+    missing = {entry["call"] for entry in doc.get("missing_snapshots", [])}
     broken = {}
     for f in doc["findings"]:
         for k in f["calls"]:
@@ -117,7 +159,8 @@ def cell_statuses(doc):
         for k in range(n + 1):
             sid = states[k]
             if sid is None:
-                row.append("hold")
+                row.append("hold" if k and doc["calls"][k - 1].get("under_hold")
+                           and k not in missing else "unknown")
             elif not doc["states"][sid]["analysed"]:
                 row.append("unknown")
             elif start is None or k < start:

@@ -9,6 +9,7 @@ carry none.
 A disk state is the initial image plus the first n entries. `Rebuilder` walks the log once
 and can name and write out the state at any position along the way.
 """
+import errno
 import hashlib
 import os
 import struct
@@ -70,6 +71,7 @@ def find_markers(path, entries, sector_size, layout):
     """Marker blocks in the log: {(pid, seq): index of the marker's entry}.
 
     The disk state "after that call" is everything before the marker's entry.
+    Duplicate (pid, seq) markers are rejected rather than silently overwritten.
     """
     found = {}
     with open(path, "rb") as f:
@@ -79,6 +81,9 @@ def find_markers(path, entries, sector_size, layout):
                 blk = f.read(16)
                 if blk[:8] == MARK_MAGIC:
                     pid, seq = struct.unpack("<II", blk[8:16])
+                    if (pid, seq) in found:
+                        raise LogError("duplicate marker for pid=%d seq=%d at entry %d (first at %d)"
+                                       % (pid, seq, e.index, found[(pid, seq)]))
                     found[(pid, seq)] = e.index
     return found
 
@@ -118,17 +123,21 @@ class Rebuilder:
         while pos < end:
             bno, inner = divmod(pos, BLOCK)
             take = min(BLOCK - inner, end - pos)
+            base_blk = self._base_block(bno)
             old = self._blocks.get(bno)
             if old is None:
-                cur = self._base_block(bno)
+                cur = base_blk
             else:
                 cur = old
                 if self._counts(bno):
                     self._digest ^= self._hash(bno, old)
             new = cur[:inner] + data[pos - offset:pos - offset + take] + cur[inner + take:]
-            self._blocks[bno] = new
-            if self._counts(bno):
-                self._digest ^= self._hash(bno, new)
+            if new == base_blk:
+                self._blocks.pop(bno, None)
+            else:
+                self._blocks[bno] = new
+                if self._counts(bno):
+                    self._digest ^= self._hash(bno, new)
             pos += take
 
     def advance(self, upto):
@@ -152,6 +161,40 @@ class Rebuilder:
         """A name for the filesystem partition's current contents (marker area excluded)."""
         return "%032x" % self._digest
 
+    def _copy_base_sparse(self, out):
+        """Copy non-hole regions of base.raw into out, with a portable fallback."""
+        fd = self._base.fileno()
+        pos = 0
+        chunk = 1024 * 1024
+        while True:
+            try:
+                start = os.lseek(fd, pos, os.SEEK_DATA)
+                stop = os.lseek(fd, start, os.SEEK_HOLE)
+            except OSError as exc:
+                if exc.errno == errno.ENXIO:
+                    return
+                # Filesystem does not support SEEK_DATA/SEEK_HOLE: stream in chunks.
+                self._base.seek(0)
+                offset = 0
+                while True:
+                    buf = self._base.read(chunk)
+                    if not buf:
+                        return
+                    if any(buf):
+                        out.seek(offset)
+                        out.write(buf)
+                    offset += len(buf)
+            rem = stop - start
+            self._base.seek(start)
+            out.seek(start)
+            while rem > 0:
+                buf = self._base.read(min(rem, chunk))
+                if not buf:
+                    break
+                out.write(buf)
+                rem -= len(buf)
+            pos = stop
+
     def materialise(self, out_path):
         """Write the current state as a sparse raw image. The marker area is left empty."""
         size = self.layout.size_mib * 1024 * 1024
@@ -159,20 +202,11 @@ class Rebuilder:
         with open(tmp, "wb") as out:
             out.truncate(size)
             # Copy whatever the initial image holds (the partition table), skipping holes.
-            fd = self._base.fileno()
-            pos = 0
-            while True:
-                try:
-                    start = os.lseek(fd, pos, os.SEEK_DATA)
-                except OSError:
-                    break
-                stop = os.lseek(fd, start, os.SEEK_HOLE)
-                self._base.seek(start)
-                out.seek(start)
-                out.write(self._base.read(stop - start))
-                pos = stop
+            self._copy_base_sparse(out)
             for bno in sorted(self._blocks):
                 if self._counts(bno):
                     out.seek(bno * BLOCK)
                     out.write(self._blocks[bno])
+            out.flush()
+            os.fsync(out.fileno())
         os.replace(tmp, out_path)
