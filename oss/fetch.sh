@@ -22,6 +22,7 @@ vim         https://github.com/vim/vim.git                  f209dcd3defb95bae21b
 lmdb        https://github.com/LMDB/lmdb.git                028f61b6832032174f893484719ed4848d8d60db   LMDB~0.9.36
 flashdb     https://github.com/armink/FlashDB.git           65a87640bf816effc84ca161f5254878677232b8   FlashDB~2.2.0
 build-files https://github.com/qnx-ports/build-files.git   788a1aaf72d07ca65610f0aa5ebd4bdb22f0c6fc   QNX~ports~catalogue~build~recipes
+cjson       https://github.com/DaveGamble/cJSON.git         acc76239bee01d8e9c858ae2cab296704e52d916   cJSON~1.7.18,~needed~by~the~Mosquitto~dynamic-security~plugin
 "
 
 want="$*"
