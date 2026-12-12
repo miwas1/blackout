@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="blackout.prepaid-meter-recharge" tests="11" failures="11" errors="0" skipped="0">
+  <testcase classname="blackout.prepaid-meter-recharge" name="token used implies balance credited [own-sync gap, call 2]">
+    <failure type="own-sync gap" message="The program's own sync at call 2 makes this state durable. A power cut after call 2 through after call 4 can recover this state before a later snapshot.">The program's own sync at call 2 makes this state durable.
+A power cut after call 2 through after call 4 can recover this state before a later snapshot.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000
+./bin/blackout replay runs/prepaid-meter-recharge 2</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="an acknowledged recharge survives [acknowledged but not durable, call 2]">
+    <failure type="acknowledged but not durable" message="The acknowledgment 'recharge-ok' went out after call 4. A power cut after call 4 can recover the state after call 2 before a later snapshot. There the rule fails.">The acknowledgment 'recharge-ok' went out after call 4.
+A power cut after call 4 can recover the state after call 2 before a later snapshot. There the rule fails.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: balance is 10000, expected at least 60000
+./bin/blackout replay runs/prepaid-meter-recharge 2</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="an acknowledged recharge survives [acknowledged but not durable, call 3]">
+    <failure type="acknowledged but not durable" message="The acknowledgment 'recharge-ok' went out after call 4. If the periodic snapshot last fired after call 3 and before call 4, a power cut after call 4 can recover a state that breaks the rule.">The acknowledgment 'recharge-ok' went out after call 4.
+If the periodic snapshot last fired after call 3 and before call 4, a power cut after call 4 can recover a state that breaks the rule.
+
+recovery says: balance unreadable, reset to factory default 0
+check says:    FAIL: balance is 0, expected at least 60000
+./bin/blackout replay runs/prepaid-meter-recharge 3</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="retry leaves balance matching used tokens [retry failed, call 2]">
+    <failure type="retry failed" message="After recovering the state after call 2, retrying the request and rebooting broke this rule. A power cut after call 2 through after call 4 can reach this state.">After recovering the state after call 2, retrying the request and rebooting broke this rule.
+A power cut after call 2 through after call 4 can reach this state.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000
+./bin/blackout replay runs/prepaid-meter-recharge 2</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="retry leaves exactly one credit after reboot [retry failed, call 2]">
+    <failure type="retry failed" message="After recovering the state after call 2, retrying the request and rebooting broke this rule. A power cut after call 2 through after call 4 can reach this state.">After recovering the state after call 2, retrying the request and rebooting broke this rule.
+A power cut after call 2 through after call 4 can reach this state.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)
+./bin/blackout replay runs/prepaid-meter-recharge 2</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="retry leaves balance matching used tokens [retry failed, call 1]">
+    <failure type="retry failed" message="After recovering a timer snapshot (after call 1 and before call 2), retrying the request and rebooting broke this rule. A power cut after call 1 can reach this state.">After recovering a timer snapshot (after call 1 and before call 2), retrying the request and rebooting broke this rule.
+A power cut after call 1 can reach this state.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000
+./bin/blackout replay runs/prepaid-meter-recharge 1</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="retry leaves exactly one credit after reboot [retry failed, call 1]">
+    <failure type="retry failed" message="After recovering a timer snapshot (after call 1 and before call 2), retrying the request and rebooting broke this rule. A power cut after call 1 can reach this state.">After recovering a timer snapshot (after call 1 and before call 2), retrying the request and rebooting broke this rule.
+A power cut after call 1 can reach this state.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)
+./bin/blackout replay runs/prepaid-meter-recharge 1</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="retry leaves balance matching used tokens [retry failed, call 3]">
+    <failure type="retry failed" message="After recovering a timer snapshot (after call 3 and before call 4), retrying the request and rebooting broke this rule. A power cut after call 3 through after call 4 can reach this state.">After recovering a timer snapshot (after call 3 and before call 4), retrying the request and rebooting broke this rule.
+A power cut after call 3 through after call 4 can reach this state.
+
+recovery says: balance unreadable, reset to factory default 0
+check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0
+./bin/blackout replay runs/prepaid-meter-recharge 3</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="retry leaves exactly one credit after reboot [retry failed, call 3]">
+    <failure type="retry failed" message="After recovering a timer snapshot (after call 3 and before call 4), retrying the request and rebooting broke this rule. A power cut after call 3 through after call 4 can reach this state.">After recovering a timer snapshot (after call 3 and before call 4), retrying the request and rebooting broke this rule.
+A power cut after call 3 through after call 4 can reach this state.
+
+recovery says: balance unreadable, reset to factory default 0
+check says:    FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)
+./bin/blackout replay runs/prepaid-meter-recharge 3</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="token used implies balance credited [timer gap, call 1]">
+    <failure type="timer gap" message="Only the periodic snapshot can make this state durable: it has to fire after call 1 and before call 2. Then a power cut after call 1 can recover this state before a later snapshot.">Only the periodic snapshot can make this state durable: it has to fire after call 1 and before call 2.
+Then a power cut after call 1 can recover this state before a later snapshot.
+
+recovery says: balance 10000 is readable, nothing to do
+check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000
+./bin/blackout replay runs/prepaid-meter-recharge 1</failure>
+  </testcase>
+  <testcase classname="blackout.prepaid-meter-recharge" name="token used implies balance credited [timer gap, call 3]">
+    <failure type="timer gap" message="Only the periodic snapshot can make this state durable: it has to fire after call 3 and before call 4. Then a power cut after call 3 through after call 4 can recover this state before a later snapshot.">Only the periodic snapshot can make this state durable: it has to fire after call 3 and before call 4.
+Then a power cut after call 3 through after call 4 can recover this state before a later snapshot.
+
+recovery says: balance unreadable, reset to factory default 0
+check says:    FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0
+./bin/blackout replay runs/prepaid-meter-recharge 3</failure>
+  </testcase>
+</testsuite>

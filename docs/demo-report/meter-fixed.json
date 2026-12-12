@@ -1,0 +1,614 @@
+{
+  "blackout": 2,
+  "provenance": {
+    "version": "0.1.0",
+    "commit": "ee92e6678c8e08e3ec2c1b2a2b3306e0580355b2",
+    "dirty": true,
+    "scenario_sha256": "4a9a8f30565bd8997440b149f2af8eb1e6cb31372a441d2fee7e50d6de283961",
+    "workload": "meterd recharge --token 4417-0092-5530 --amount 50000",
+    "files": {
+      "meterctl": "4a0f5c3cdf9299e1b27a2792f3243f542691dece8cbccf5fcb00374eee230687",
+      "meterd": "6c598e35acd10fd3e6d521aae2938b3eb39ec245472b892907428c40e193234b"
+    },
+    "checks": {
+      "meterctl": "4a0f5c3cdf9299e1b27a2792f3243f542691dece8cbccf5fcb00374eee230687"
+    },
+    "fixtures": {},
+    "engine": {
+      "__init__.py": "71a0f7d60968c1a9ef80613957080509f11e46e3cf023ac419a8cc0094e5ee58",
+      "__main__.py": "13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e",
+      "cli.py": "84d6a7d072924b4d7452b230f16d0eda08032c0e7abbdc806774488f9c872260",
+      "disk.py": "c8a765bb9ed5fcdd2260b94bc4a5cf9826647729a163ab0759ced63c92cea61e",
+      "evidence.py": "d9c02770567fd6b1ce57ebed5032bd8c7270574dce15a24056eac4729e6f662f",
+      "explain.py": "78a3178979c45a61af57332dc31eef4c61b6d8401a6481258b6dfcfce64df590",
+      "guest.py": "1356a334f994ecf796b978aad23b82b8afb3ff71e6359e671d9d7e4443d3e8aa",
+      "model.py": "1544381005954304c1464d7c1eec704701f8f943226201a7aff88a31b7e21fba",
+      "pipeline.py": "0ce12691aac570f6c9dd86545329b704006cd9100697face6848fef1badf3186",
+      "report.py": "b093aedbb4a8d919017871fd09e9f28918d78c2bbf699847a98fae2bac7cddf3",
+      "scenario.py": "c4ed687e558a2907fc0cc975efe5e075f3a704ac8d8c8c240dcc4ec96f0a710d",
+      "trace.py": "fe9f29bd4b3238b5be360a35372030a6e1a3c88768d7fb39b5fb073d7026a06b",
+      "wlog.py": "fde816f1ea6c647db141c333b45fbfcfc1d6c1209ea9ead3705dd5789e010a53"
+    },
+    "guest": {
+      "blackout-helper": "4faf79407078f5aa346674907b28006087aa5786a78714b9d67ac17bc8908230",
+      "disk": "ede93d28ac696794e66f22bd1eee45d85a55a27988aa34b130b7cb1b5234b681",
+      "ifs": "5f3c9e1f822788006910d32ae2ee65dc25e83fcd020cfda6100bf4f67014d690",
+      "libblackout.so": "20709aed8ec6b4aede5970ffbbef07e2496d775f692d38d4400a8c9ab7652722",
+      "mkqnx6fs": "451e2c5bb52e2a0fe7e80fcee8d3b0803855c936fa9cc6d3c9daa29b86c285e1"
+    }
+  },
+  "scenario": {
+    "name": "prepaid-meter-recharge-fixed",
+    "source": "demos/meterd/recharge-fixed.yml",
+    "disk_mib": 64,
+    "mount": "/meter",
+    "setup": "meterd init --balance 10000",
+    "workload": "meterd recharge --token 4417-0092-5530 --amount 50000",
+    "recover": "meterd recover",
+    "timeout": 60,
+    "acks": {
+      "recharge-ok": "RECHARGE OK"
+    },
+    "rules": [
+      {
+        "name": "token used implies balance credited",
+        "check": "meterctl verify",
+        "after_ack": null,
+        "applies_from": 0
+      },
+      {
+        "name": "an acknowledged recharge survives",
+        "check": "meterctl has-credit 60000",
+        "after_ack": "recharge-ok",
+        "applies_from": 2
+      }
+    ],
+    "retry": "meterd recharge --token 4417-0092-5530 --amount 50000",
+    "retry_statuses": [
+      0,
+      1
+    ],
+    "retry_rules": [
+      {
+        "name": "retry leaves balance matching used tokens",
+        "check": "meterctl verify",
+        "after_ack": null
+      },
+      {
+        "name": "retry leaves exactly one credit after reboot",
+        "check": "meterctl credited-once 60000 4417-0092-5530",
+        "after_ack": null
+      }
+    ]
+  },
+  "rule_templates": [
+    {
+      "name": "token used implies balance credited",
+      "check": "meterctl verify",
+      "after_ack": null
+    },
+    {
+      "name": "an acknowledged recharge survives",
+      "check": "meterctl has-credit 60000",
+      "after_ack": "recharge-ok"
+    }
+  ],
+  "target": {
+    "os": "QNX 8.0.0",
+    "arch": "x86pc",
+    "filesystem": "fs-qnx6",
+    "machine": "QEMU"
+  },
+  "workload_status": 0,
+  "program_output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000\n",
+  "calls": [
+    {
+      "k": 1,
+      "name": "write",
+      "detail": "/meter/commit.log bytes=36",
+      "ret": 36,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "a446d0dd44f9"
+    },
+    {
+      "k": 2,
+      "name": "fsync",
+      "detail": "/meter/commit.log",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "a446d0dd44f9"
+    },
+    {
+      "k": 3,
+      "name": "open",
+      "detail": "/meter/tokens.used O_CREAT O_TRUNC",
+      "ret": 3,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "dbb6c5d77b5f"
+    },
+    {
+      "k": 4,
+      "name": "write",
+      "detail": "/meter/tokens.used bytes=14",
+      "ret": 14,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "7fb09e80d911"
+    },
+    {
+      "k": 5,
+      "name": "write",
+      "detail": "/meter/tokens.used bytes=21",
+      "ret": 21,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "aa8367cee4cf"
+    },
+    {
+      "k": 6,
+      "name": "open",
+      "detail": "/meter/balance O_CREAT O_TRUNC",
+      "ret": 3,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "ae2ef9801700"
+    },
+    {
+      "k": 7,
+      "name": "write",
+      "detail": "/meter/balance bytes=6",
+      "ret": 6,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "19501d63af20"
+    }
+  ],
+  "initial_state": "8d12122d842f",
+  "events": [],
+  "acks": [
+    {
+      "name": "recharge-ok",
+      "after_call": 2
+    }
+  ],
+  "write_log": {
+    "entries": 58,
+    "writes": 41,
+    "flushes": 17
+  },
+  "states": {
+    "8d12122d842f": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 1 commit record(s): balance 10000, 1 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 10000 matches the ledger, 0 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 10000, expected at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000"
+        }
+      }
+    },
+    "a446d0dd44f9": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000 (already applied)"
+        }
+      }
+    },
+    "dbb6c5d77b5f": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000 (already applied)"
+        }
+      }
+    },
+    "7fb09e80d911": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000 (already applied)"
+        }
+      }
+    },
+    "aa8367cee4cf": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000 (already applied)"
+        }
+      }
+    },
+    "ae2ef9801700": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000 (already applied)"
+        }
+      }
+    },
+    "19501d63af20": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "recovered from 2 commit record(s): balance 60000, 2 token(s) used"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000 (already applied)"
+        }
+      }
+    }
+  },
+  "not_analysed": [],
+  "pairs_checked": 24,
+  "pairs_unanalysed": 0,
+  "findings": [],
+  "notes": [],
+  "missing_snapshots": [],
+  "incomplete": [],
+  "live_cuts": [],
+  "problems": [],
+  "results_dir": "runs/prepaid-meter-recharge-fixed"
+}

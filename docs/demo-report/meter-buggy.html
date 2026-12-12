@@ -1,15 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blackout: prepaid-meter-recharge</title><style>
-:root{--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--line:#e7e7e7;--axis:#c2c2c2;
---good:#0aac23;--good-text:#006c10;--critical:#dc3c3d;--serious:#f18a59;--warning:#fbb315;
---accent:#257de0;--sel:#eaf2fd;--code:#f3f3f3}
-@media (prefers-color-scheme:dark){:root{--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
---line:#303030;--axis:#474747;--good-text:#53c556;--accent:#338ced;--sel:#1b2b40;--code:#232323}}
+:root{color-scheme:light dark;--page:#f3f5f8;--surface:#fff;--ink:#162333;--ink2:#536171;--line:#dbe2ea;--axis:#a8b6c5;
+--good:#00875f;--good-text:#00674c;--critical:#b92b42;--fail-text:#a22036;--serious:#a95c16;--warning:#fbb315;
+--review-text:#875111;--accent:#075ab8;--sel:#eaf2fd;--code:#edf2f7}
+@media (prefers-color-scheme:dark){:root{--page:#0c141e;--surface:#13202e;--ink:#eaf0f7;--ink2:#a7b6c8;
+--line:#2c3e51;--axis:#586c82;--good-text:#79e2b5;--fail-text:#ff9aaa;--review-text:#ffc781;
+--accent:#90beff;--sel:#20374f;--code:#0e1925}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1120px;margin:0 auto;padding:28px 16px 56px}
-h1{font-size:26px;line-height:1.2;margin:2px 0 14px}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.15;margin:5px 0 16px;overflow-wrap:anywhere}
 h2{font-size:17px;margin:0 0 4px}
 h3{font-size:15px;margin:0 0 6px}
 p{margin:0 0 10px}
@@ -19,10 +20,33 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .hint{color:var(--ink2);font-size:13px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:0 0 16px}
 .ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.verdict{display:flex;gap:10px;align-items:flex-start;font-size:17px;font-weight:600;border-left:4px solid var(--good);padding:10px 14px;background:var(--surface);border-radius:0 8px 8px 0;margin:0 0 16px}
-.verdict.bad{border-left-color:var(--critical)}
-.verdict .ic{width:22px;height:22px;margin-top:2px;color:var(--good-text)}
-.verdict.bad .ic{color:var(--critical)}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.report-nav{display:flex;gap:5px 18px;flex-wrap:wrap;margin:0 0 20px;font-size:14px}
+.verdict{--tone:var(--good-text);display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-left:4px solid var(--tone);padding:12px 16px;background:var(--surface);border-radius:10px;margin:0 0 14px}
+.verdict.bad,.outcome.failed{--tone:var(--fail-text)}
+.verdict.incomplete,.outcome.incomplete{--tone:var(--review-text)}
+.verdict .ic{width:22px;height:22px;margin-top:3px;color:var(--tone)}
+.verdict strong{display:block;color:var(--tone);font-size:17px}
+.verdict span{display:block;color:var(--ink2);overflow-wrap:anywhere}
+.cut-comparison h2{font-size:21px}
+.cut-pair{border-top:1px solid var(--line);padding:10px 0 0;margin:10px 0 0}
+.cut-pair summary{margin-bottom:6px}
+.cut-pair:target,.live-cut:target{scroll-margin-top:12px}
+.cut-ack{font-size:13px;margin:8px 0}
+.cut-ack code{white-space:pre-wrap;overflow-wrap:anywhere}
+.cut-table{table-layout:fixed}
+.cut-table th,.cut-table td{padding:8px;overflow-wrap:anywhere}
+.cut-table thead th{background:var(--code);color:var(--ink)}
+.cut-table thead th:first-child{width:27%}
+.cut-table pre{background:none;margin:0;padding:0}
+.cut-table .outcome{color:var(--tone,var(--good-text));font-weight:650}
+.cut-table .untested{color:var(--ink2)}
+.cut-table .changed{background:var(--sel);font-weight:650}
+.cut-table button{white-space:normal;text-align:left}
+.cut-table code{font-size:inherit}
+.live-cut{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
+.jump-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 16px}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
 .tile b{display:block;font-size:26px;line-height:1.15}
@@ -43,7 +67,7 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .chip .ic{width:10px;height:10px}
 .chip.sync{border-color:var(--ink);font-weight:600}
 .chip.sync .ic{fill:currentColor}
-.chip.ack{align-self:flex-end;border-color:var(--accent);margin-right:-10px}
+.chip.ack{color:var(--accent);background:var(--sel);border-color:var(--accent);font-weight:650}
 .chip.ack .ic{color:var(--accent)}
 .chip.held{border-style:dashed}
 .compact .chip span{display:none}.compact .chip{padding:0 3px}.compact .chip.ack{margin-right:0;align-self:center}
@@ -69,8 +93,8 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .badge .ic{width:12px;height:12px}
 .finding h3{margin:8px 0 4px;font-size:16px}
 .finding .blurb{color:var(--ink2);font-size:13px}
-.says{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:13px;margin:8px 0}
-.says dt{color:var(--ink2)}.says dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace}
+.says{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:4px 12px;font-size:13px;margin:8px 0}
+.says dt{color:var(--ink2);overflow-wrap:anywhere}.says dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .live{display:flex;gap:8px;align-items:flex-start;border-left:3px solid var(--good);padding:4px 10px;margin:8px 0;font-size:14px}
 .live .ic{color:var(--good-text);margin-top:3px}
 .flist{list-style:none;margin:0;padding:0}
@@ -80,7 +104,7 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .seen{color:var(--good-text);font-weight:600}
 @media (max-width:700px){.flist li{grid-template-columns:1fr}}
 .cmd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.cmd code{background:var(--code);padding:4px 8px;border-radius:6px}
+.cmd code{background:var(--code);padding:4px 8px;border-radius:6px;overflow-wrap:anywhere;min-width:0}
 button.small{font:inherit;font-size:12px;border:1px solid var(--axis);background:var(--surface);color:var(--ink);border-radius:6px;padding:2px 9px;cursor:pointer}
 button.small:hover{border-color:var(--accent)}
 .around{list-style:none;padding:0;margin:6px 0 12px;font-size:13px}
@@ -100,6 +124,11 @@ details summary{cursor:pointer;font-weight:600}
 footer{color:var(--ink2);font-size:13px;margin-top:8px}
 footer p{max-width:820px}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:5px 8px;border-radius:6px;max-width:320px;z-index:10;display:none}
+@media (max-width:480px){
+  .card{padding:12px}.cut-table th,.cut-table td{padding:6px 4px}
+  .cut-table thead th:first-child{width:44%}.cut-table pre{font-size:12px}
+  .says{grid-template-columns:1fr;row-gap:2px}.says dd{margin-bottom:6px}
+}
 </style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
 <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
@@ -110,20 +139,167 @@ footer p{max-width:820px}
 <symbol id="i-flag" viewBox="0 0 16 16"><path d="M4 14V2.5h7.5l-1.8 3 1.8 3H4"/></symbol>
 </defs></svg><main>
 <p class="eyebrow">Blackout report</p><h1>prepaid-meter-recharge</h1>
-<div class="verdict bad"><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg><span>5 findings: a power cut can leave this program in a state that breaks its rules.</span></div>
+<div class="verdict bad"><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg><div><strong>Failed</strong><span>11 findings: a power cut can leave this program in a state that breaks its rules.</span></div></div>
+<nav class="report-nav" aria-label="Report sections"><a href="#timeline">Timeline</a>
+<a href="#live-cuts">Live cuts</a>
+<a href="meter-buggy.json">JSON</a><a href="meter-buggy.xml">JUnit</a></nav>
+<section class="card">
+<h2>8 distinct problems behind the 11 findings</h2>
+<p class="blurb">A finding is one stretch of the run where a power cut breaks a rule. One mistake in a program usually breaks the same rule in the same way over several stretches. Each line below is one such mistake.</p>
+<ol>
+<li><b>Rule &ldquo;token used implies balance credited&rdquo;</b> &mdash; FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000<br><span class="blurb">2 findings: 1 own-sync gap, 1 timer gap; 2 confirmed by a real power cut. <a href="#finding-1">First: finding 1</a></span></li>
+<li><b>Rule &ldquo;an acknowledged recharge survives&rdquo;</b> &mdash; FAIL: balance is 10000, expected at least 60000<br><span class="blurb">1 finding: 1 acknowledged but not durable; 1 confirmed by a real power cut. <a href="#finding-2">First: finding 2</a></span></li>
+<li><b>Rule &ldquo;an acknowledged recharge survives&rdquo;</b> &mdash; FAIL: balance is 0, expected at least 60000<br><span class="blurb">1 finding: 1 acknowledged but not durable; 1 confirmed by a real power cut. <a href="#finding-3">First: finding 3</a></span></li>
+<li><b>Rule &ldquo;retry leaves balance matching used tokens&rdquo;</b> &mdash; FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000<br><span class="blurb">2 findings: 2 retry failed. <a href="#finding-4">First: finding 4</a></span></li>
+<li><b>Rule &ldquo;retry leaves exactly one credit after reboot&rdquo;</b> &mdash; FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)<br><span class="blurb">2 findings: 2 retry failed. <a href="#finding-5">First: finding 5</a></span></li>
+<li><b>Rule &ldquo;retry leaves balance matching used tokens&rdquo;</b> &mdash; FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0<br><span class="blurb">1 finding: 1 retry failed. <a href="#finding-8">First: finding 8</a></span></li>
+<li><b>Rule &ldquo;retry leaves exactly one credit after reboot&rdquo;</b> &mdash; FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)<br><span class="blurb">1 finding: 1 retry failed. <a href="#finding-9">First: finding 9</a></span></li>
+<li><b>Rule &ldquo;token used implies balance credited&rdquo;</b> &mdash; FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0<br><span class="blurb">1 finding: 1 timer gap; 1 confirmed by a real power cut. <a href="#finding-11">First: finding 11</a></span></li>
+</ol>
+</section>
+<h2>Findings</h2>
+<section class="card finding" id="finding-1">
+<span class="badge "><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg>own-sync gap</span>
+<h3>1. Rule &ldquo;token used implies balance credited&rdquo; is broken</h3>
+<p class="blurb">The program&#x27;s own sync makes a rule-breaking state durable. Always reproducible.</p>
+<p>The program&#x27;s own sync at call 2 makes this state durable. A power cut after call 2 through after call 4 can recover this state before a later snapshot.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
+</dl>
+<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Live confirmation.</b> Confirmed by a real power cut. The virtual machine was killed right after call 2. Recovery and check output matched 1 reconstructed image. Disk bytes were not compared.</span></p>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 2</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 2">Copy</button><button class="small goto" data-k="2">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-2">
+<span class="badge "><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg>acknowledged but not durable</span>
+<h3>2. Rule &ldquo;an acknowledged recharge survives&rdquo; is broken</h3>
+<p class="blurb">The program acknowledged the operation before the cut. Recovery breaks its durability rule.</p>
+<p>The acknowledgment &#x27;recharge-ok&#x27; went out after call 4. A power cut after call 4 can recover the state after call 2 before a later snapshot. There the rule fails.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: balance is 10000, expected at least 60000</dd>
+</dl>
+<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Live confirmation.</b> Confirmed by a real power cut. The virtual machine was killed right after call 4. Recovery and check output matched 1 reconstructed image. Disk bytes were not compared.</span></p>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 2</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 2">Copy</button><button class="small goto" data-k="2">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-3">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>acknowledged but not durable</span>
+<h3>3. Rule &ldquo;an acknowledged recharge survives&rdquo; is broken</h3>
+<p class="blurb">The program acknowledged the operation before the cut. Recovery breaks its durability rule.</p>
+<p>The acknowledgment &#x27;recharge-ok&#x27; went out after call 4. If the periodic snapshot last fired after call 3 and before call 4, a power cut after call 4 can recover a state that breaks the rule.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
+<dt>check says</dt><dd>FAIL: balance is 0, expected at least 60000</dd>
+</dl>
+<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Live confirmation.</b> Confirmed by a real power cut. Blackout paused after call 3, waited for Power-Safe to finish committing, then resumed the workload and killed the virtual machine right after call 4. Recovery and check output matched 1 reconstructed image. Disk bytes were not compared.</span></p>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 3</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 3">Copy</button><button class="small goto" data-k="3">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-4">
+<span class="badge "><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg>retry failed</span>
+<h3>4. Rule &ldquo;retry leaves balance matching used tokens&rdquo; is broken</h3>
+<p class="blurb">Retrying the request after recovery and rebooting again left the program breaking this rule.</p>
+<p>After recovering the state after call 2, retrying the request and rebooting broke this rule. A power cut after call 2 through after call 4 can reach this state.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
+</dl>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 2</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 2">Copy</button><button class="small goto" data-k="2">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-5">
+<span class="badge "><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg>retry failed</span>
+<h3>5. Rule &ldquo;retry leaves exactly one credit after reboot&rdquo; is broken</h3>
+<p class="blurb">Retrying the request after recovery and rebooting again left the program breaking this rule.</p>
+<p>After recovering the state after call 2, retrying the request and rebooting broke this rule. A power cut after call 2 through after call 4 can reach this state.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)</dd>
+</dl>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 2</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 2">Copy</button><button class="small goto" data-k="2">Show on timeline</button></div>
+</section>
+<details class="card"><summary>More findings (6)</summary>
+<section class="card finding" id="finding-6">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>retry failed</span>
+<h3>6. Rule &ldquo;retry leaves balance matching used tokens&rdquo; is broken</h3>
+<p class="blurb">Retrying the request after recovery and rebooting again left the program breaking this rule.</p>
+<p>After recovering a timer snapshot (after call 1 and before call 2), retrying the request and rebooting broke this rule. A power cut after call 1 can reach this state.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
+</dl>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 1</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 1">Copy</button><button class="small goto" data-k="1">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-7">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>retry failed</span>
+<h3>7. Rule &ldquo;retry leaves exactly one credit after reboot&rdquo; is broken</h3>
+<p class="blurb">Retrying the request after recovery and rebooting again left the program breaking this rule.</p>
+<p>After recovering a timer snapshot (after call 1 and before call 2), retrying the request and rebooting broke this rule. A power cut after call 1 can reach this state.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)</dd>
+</dl>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 1</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 1">Copy</button><button class="small goto" data-k="1">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-8">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>retry failed</span>
+<h3>8. Rule &ldquo;retry leaves balance matching used tokens&rdquo; is broken</h3>
+<p class="blurb">Retrying the request after recovery and rebooting again left the program breaking this rule.</p>
+<p>After recovering a timer snapshot (after call 3 and before call 4), retrying the request and rebooting broke this rule. A power cut after call 3 through after call 4 can reach this state.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
+<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0</dd>
+</dl>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 3</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 3">Copy</button><button class="small goto" data-k="3">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-9">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>retry failed</span>
+<h3>9. Rule &ldquo;retry leaves exactly one credit after reboot&rdquo; is broken</h3>
+<p class="blurb">Retrying the request after recovery and rebooting again left the program breaking this rule.</p>
+<p>After recovering a timer snapshot (after call 3 and before call 4), retrying the request and rebooting broke this rule. A power cut after call 3 through after call 4 can reach this state.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
+<dt>check says</dt><dd>FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)</dd>
+</dl>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 3</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 3">Copy</button><button class="small goto" data-k="3">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-10">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>timer gap</span>
+<h3>10. Rule &ldquo;token used implies balance credited&rdquo; is broken</h3>
+<p class="blurb">Only the periodic snapshot can land here. Intermittent in the field.</p>
+<p>Only the periodic snapshot can make this state durable: it has to fire after call 1 and before call 2. Then a power cut after call 1 can recover this state before a later snapshot.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
+<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
+</dl>
+<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Live confirmation.</b> Confirmed by a real power cut. The program was stopped right after call 1 and left for longer than the snapshot period, then the virtual machine was killed. Recovery and check output matched 1 reconstructed image. Disk bytes were not compared.</span></p>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 1</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 1">Copy</button><button class="small goto" data-k="1">Show on timeline</button></div>
+</section>
+<section class="card finding" id="finding-11">
+<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>timer gap</span>
+<h3>11. Rule &ldquo;token used implies balance credited&rdquo; is broken</h3>
+<p class="blurb">Only the periodic snapshot can land here. Intermittent in the field.</p>
+<p>Only the periodic snapshot can make this state durable: it has to fire after call 3 and before call 4. Then a power cut after call 3 through after call 4 can recover this state before a later snapshot.</p>
+<dl class="says">
+<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
+<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0</dd>
+</dl>
+<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Live confirmation.</b> Confirmed by a real power cut. The program was stopped right after call 3 and left for longer than the snapshot period, then the virtual machine was killed. Recovery and check output matched 1 reconstructed image. Disk bytes were not compared.</span></p>
+<div class="cmd"><code>./bin/blackout replay runs/prepaid-meter-recharge 3</code><button class="small" data-copy="./bin/blackout replay runs/prepaid-meter-recharge 3">Copy</button><button class="small goto" data-k="3">Show on timeline</button></div>
+</section>
+</details>
 <div class="facts">
 <div class="tile"><b>5</b><span>file-changing calls recorded, 2 of them the program&#x27;s own sync</span></div>
 <div class="tile"><b>6</b><span>disk states rebuilt, 4 distinct</span></div>
 <div class="tile"><b>10</b><span>reachable (state, power cut) pairs checked</span></div>
-<div class="tile"><b>5</b><span>findings</span></div>
+<div class="tile"><b>11</b><span>findings</span></div>
 </div>
-<div class="card"><dl class="meta">
-<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6) on a 64 MiB disk mounted at <code>/meter</code>.</dd>
+<details class="card"><summary>Workload details</summary><dl class="meta">
+<dt>Target</dt><dd>QNX 8.0.0, x86pc, in QEMU. Power-Safe filesystem (fs-qnx6) on a 64 MiB disk mounted at <code>/meter</code>.</dd>
 <dt>Workload</dt><dd><code>meterd recharge --token 4417-0092-5530 --amount 50000</code></dd>
 <dt>Recovery</dt><dd><code>meterd recover</code></dd>
-</dl></div>
+<dt>Retry</dt><dd><code>meterd recharge --token 4417-0092-5530 --amount 50000</code></dd>
+</dl></details>
 <section class="card" id="timeline"><h2>Timeline</h2>
-<p class="hint">Each column is the disk as a power cut would leave it after that call. Select a column to see the calls around it and what the rules found there.</p>
+<p class="hint">Each column shows a potential snapshot at one call. Select a column to see the calls around it and what the rules found there.</p>
 <div class="scroller"><div class="grid " style="--cols:6;--colw:74px">
 <div class="rowlabel" style="grid-row:1"><small>power cut after call</small></div>
 <div class="rowlabel" style="grid-row:2"></div>
@@ -171,123 +347,75 @@ footer p{max-width:820px}
 <li><span class="chip ack" style="margin:0"><svg class="ic " aria-hidden="true"><use href="#i-flag"/></svg><span>ack</span></span>the program told the outside world it was done</li>
 </ul>
 </section>
-<section class="card" id="detail"><p class="hint">Select a column on the timeline.</p></section>
-<h2 style="margin:22px 0 10px">Findings</h2>
-<section class="card finding">
-<span class="badge "><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg>own-sync gap</span>
-<h3>1. Rule &ldquo;token used implies balance credited&rdquo; is broken</h3>
-<p class="blurb">The program&#x27;s own sync makes a rule-breaking state durable. Always reproducible.</p>
-<p>The program&#x27;s own sync at call 2 makes this state durable. A power cut after call 2 through after call 4 comes back to it.</p>
-<dl class="says">
-<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
-<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
-</dl>
-<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Observed, not only reconstructed.</b> Confirmed by a real power cut. The virtual machine was killed right after call 2. A fresh QNX guest came back to this state.</span></p>
-<div class="cmd"><code>blackout replay runs/prepaid-meter-recharge 2</code><button class="small" data-copy="blackout replay runs/prepaid-meter-recharge 2">Copy</button><button class="small goto" data-k="2">Show on timeline</button></div>
-</section>
-<section class="card finding">
-<span class="badge "><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg>acknowledged but not durable</span>
-<h3>2. Rule &ldquo;an acknowledged recharge survives&rdquo; is broken</h3>
-<p class="blurb">The program said it was done, and a power cut can still come back without it.</p>
-<p>The ack &#x27;recharge-ok&#x27; went out after call 4. A power cut after call 4 comes back to the state after call 2, which lacks it.</p>
-<dl class="says">
-<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
-<dt>check says</dt><dd>FAIL: balance is 10000, expected at least 60000</dd>
-</dl>
-<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Observed, not only reconstructed.</b> Confirmed by a real power cut. The virtual machine was killed right after call 4. A fresh QNX guest came back to this state.</span></p>
-<div class="cmd"><code>blackout replay runs/prepaid-meter-recharge 2</code><button class="small" data-copy="blackout replay runs/prepaid-meter-recharge 2">Copy</button><button class="small goto" data-k="2">Show on timeline</button></div>
-</section>
-<section class="card finding">
-<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>acknowledged but not durable</span>
-<h3>3. Rule &ldquo;an acknowledged recharge survives&rdquo; is broken</h3>
-<p class="blurb">The program said it was done, and a power cut can still come back without it.</p>
-<p>The ack &#x27;recharge-ok&#x27; went out after call 4. If the periodic snapshot last fired after call 3 and before call 4, a power cut after call 4 comes back to a state that lacks it.</p>
-<dl class="says">
-<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
-<dt>check says</dt><dd>FAIL: balance is 0, expected at least 60000</dd>
-</dl>
-<div class="cmd"><code>blackout replay runs/prepaid-meter-recharge 3</code><button class="small" data-copy="blackout replay runs/prepaid-meter-recharge 3">Copy</button><button class="small goto" data-k="3">Show on timeline</button></div>
-</section>
-<section class="card finding">
-<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>timer gap</span>
-<h3>4. Rule &ldquo;token used implies balance credited&rdquo; is broken</h3>
-<p class="blurb">Only the periodic snapshot can land here. Intermittent in the field.</p>
-<p>Only the periodic snapshot can make this state durable: it has to fire after call 1 and before call 2. Then a power cut after call 1 comes back to it.</p>
-<dl class="says">
-<dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
-<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
-</dl>
-<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Observed, not only reconstructed.</b> Confirmed by a real power cut. The program was stopped right after call 1 and left for longer than the snapshot period, then the virtual machine was killed. A fresh QNX guest came back to this state.</span></p>
-<div class="cmd"><code>blackout replay runs/prepaid-meter-recharge 1</code><button class="small" data-copy="blackout replay runs/prepaid-meter-recharge 1">Copy</button><button class="small goto" data-k="1">Show on timeline</button></div>
-</section>
-<section class="card finding">
-<span class="badge timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg>timer gap</span>
-<h3>5. Rule &ldquo;token used implies balance credited&rdquo; is broken</h3>
-<p class="blurb">Only the periodic snapshot can land here. Intermittent in the field.</p>
-<p>Only the periodic snapshot can make this state durable: it has to fire after call 3 and before call 4. Then a power cut after call 3 through after call 4 comes back to it.</p>
-<dl class="says">
-<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
-<dt>check says</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0</dd>
-</dl>
-<p class="live"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg><span><b>Observed, not only reconstructed.</b> Confirmed by a real power cut. The program was stopped right after call 3 and left for longer than the snapshot period, then the virtual machine was killed. A fresh QNX guest came back to this state.</span></p>
-<div class="cmd"><code>blackout replay runs/prepaid-meter-recharge 3</code><button class="small" data-copy="blackout replay runs/prepaid-meter-recharge 3">Copy</button><button class="small goto" data-k="3">Show on timeline</button></div>
-</section>
-<section class="card"><details><summary>Real power cuts run against this scenario (4)</summary>
-<p class="hint" style="margin-top:8px">Each of these ran the workload again on a fresh QNX guest, stopped the program at one call, killed the virtual machine, and booted a new guest on the disk that was left. Nothing in them is reconstructed.</p>
+<section class="card" id="detail" tabindex="-1"><p class="hint">Select a column on the timeline.</p></section>
+<section class="card" id="live-cuts"><details><summary>Live VM cuts (5)</summary>
+<p class="hint" style="margin-top:8px">Each of these ran the workload again on a fresh QNX guest. Blackout terminated the VM at a call boundary and booted a fresh guest on the surviving disk.</p>
+<div class="live-cut" id="live-cut-1">
 <h3>Power cut after call 1, after waiting past the snapshot period</h3>
 <dl class="says"><dt>program had printed</dt><dd>(nothing)</dd>
 <dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
 <dt>token used implies balance credited</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
-<dt>an acknowledged recharge survives</dt><dd>FAIL: balance is 10000, expected at least 60000</dd>
-<dt>reconstruction</dt><dd>predicted this: same output as the rebuilt state after call 1</dd>
-</dl>
+<dt>an acknowledged recharge survives</dt><dd>Not applicable</dd>
+<dt>reconstruction</dt><dd>matching output for after call 1. Disk bytes were not compared.</dd>
+</dl></div>
+<div class="live-cut" id="live-cut-2">
 <h3>Power cut after call 2</h3>
 <dl class="says"><dt>program had printed</dt><dd>(nothing)</dd>
 <dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
 <dt>token used implies balance credited</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
-<dt>an acknowledged recharge survives</dt><dd>FAIL: balance is 10000, expected at least 60000</dd>
-<dt>reconstruction</dt><dd>predicted this: same output as the rebuilt state after call 2</dd>
-</dl>
+<dt>an acknowledged recharge survives</dt><dd>Not applicable</dd>
+<dt>reconstruction</dt><dd>matching output for after call 2. Disk bytes were not compared.</dd>
+</dl></div>
+<div class="live-cut" id="live-cut-3">
 <h3>Power cut after call 3, after waiting past the snapshot period</h3>
 <dl class="says"><dt>program had printed</dt><dd>(nothing)</dd>
 <dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
 <dt>token used implies balance credited</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0</dd>
-<dt>an acknowledged recharge survives</dt><dd>FAIL: balance is 0, expected at least 60000</dd>
-<dt>reconstruction</dt><dd>predicted this: same output as the rebuilt state after call 3</dd>
-</dl>
+<dt>an acknowledged recharge survives</dt><dd>Not applicable</dd>
+<dt>reconstruction</dt><dd>matching output for after call 3. Disk bytes were not compared.</dd>
+</dl></div>
+<div class="live-cut" id="live-cut-4">
 <h3>Power cut after call 4</h3>
 <dl class="says"><dt>program had printed</dt><dd>RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000</dd>
 <dt>recovery says</dt><dd>balance 10000 is readable, nothing to do</dd>
 <dt>token used implies balance credited</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000</dd>
 <dt>an acknowledged recharge survives</dt><dd>FAIL: balance is 10000, expected at least 60000</dd>
-<dt>reconstruction</dt><dd>predicted this: same output as the rebuilt state after call 2</dd>
-</dl>
+<dt>reconstruction</dt><dd>matching output for after call 2. Disk bytes were not compared.</dd>
+</dl></div>
+<div class="live-cut" id="live-cut-5">
+<h3>Power cut after call 4, after waiting for a snapshot at call 3 and resuming</h3>
+<dl class="says"><dt>program had printed</dt><dd>RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000</dd>
+<dt>recovery says</dt><dd>balance unreadable, reset to factory default 0</dd>
+<dt>token used implies balance credited</dt><dd>FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0</dd>
+<dt>an acknowledged recharge survives</dt><dd>FAIL: balance is 0, expected at least 60000</dd>
+<dt>reconstruction</dt><dd>matching output for after call 3. Disk bytes were not compared.</dd>
+</dl></div>
 </details></section>
 <section class="card"><details><summary>All calls as a table</summary><table><thead><tr><th>k</th><th>call</th><th></th><th>state</th>
 <th>token used implies balance credited</th>
 <th>an acknowledged recharge survives</th>
 </tr></thead><tbody>
-<tr><td>0</td><td class="mono">before the workload</td><td></td><td class="mono">3fd0184fcacf</td>
+<tr><td>0</td><td class="mono">before the workload</td><td></td><td class="mono">9d79cbb51504</td>
 <td><span class="cell ok"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg></span> holds</td>
 <td><span class="cell na"><svg class="ic " aria-hidden="true"><use href="#i-dash"/></svg></span> n/a</td>
 </tr>
-<tr><td>1</td><td class="mono">write tokens.used bytes=21</td><td></td><td class="mono">5c9b1fbf92b2</td>
+<tr><td>1</td><td class="mono">write tokens.used bytes=21</td><td></td><td class="mono">6189641e549a</td>
 <td><span class="cell timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg></span> broken (timer)</td>
 <td><span class="cell na"><svg class="ic " aria-hidden="true"><use href="#i-dash"/></svg></span> n/a</td>
 </tr>
-<tr><td>2</td><td class="mono">fsync tokens.used</td><td>own sync</td><td class="mono">5c9b1fbf92b2</td>
+<tr><td>2</td><td class="mono">fsync tokens.used</td><td>own sync</td><td class="mono">6189641e549a</td>
 <td><span class="cell certain"><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg></span> broken</td>
 <td><span class="cell certain"><svg class="ic " aria-hidden="true"><use href="#i-x"/></svg></span> broken</td>
 </tr>
-<tr><td>3</td><td class="mono">open balance O_TRUNC</td><td></td><td class="mono">be29df4d1835</td>
+<tr><td>3</td><td class="mono">open balance O_TRUNC</td><td></td><td class="mono">2673604a6a08</td>
 <td><span class="cell timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg></span> broken (timer)</td>
 <td><span class="cell timer"><svg class="ic " aria-hidden="true"><use href="#i-clock"/></svg></span> broken (timer)</td>
 </tr>
-<tr><td>4</td><td class="mono">write balance bytes=6</td><td>ack &#x27;recharge-ok&#x27; after</td><td class="mono">e05ec60f6d3c</td>
+<tr><td>4</td><td class="mono">write balance bytes=6</td><td>ack &#x27;recharge-ok&#x27; after</td><td class="mono">29f5011d6bed</td>
 <td><span class="cell ok"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg></span> holds</td>
 <td><span class="cell ok"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg></span> holds</td>
 </tr>
-<tr><td>5</td><td class="mono">fsync balance</td><td>own sync</td><td class="mono">e05ec60f6d3c</td>
+<tr><td>5</td><td class="mono">fsync balance</td><td>own sync</td><td class="mono">29f5011d6bed</td>
 <td><span class="cell ok"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg></span> holds</td>
 <td><span class="cell ok"><svg class="ic " aria-hidden="true"><use href="#i-ok"/></svg></span> holds</td>
 </tr>
@@ -301,9 +429,39 @@ footer p{max-width:820px}
 </dl><h3 style='margin-top:12px'>What the program printed while it was recorded</h3><pre>RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000
 </pre>
 </details></section>
-<footer><p><b>How to read this.</b> QNX's Power-Safe filesystem comes back from a power cut as its last stable snapshot. A snapshot is taken when a program calls fsync, and from a periodic timer that can fire between any two calls. So a program never wakes up to half a write, but it can wake up between two writes it meant to go together.</p><p>Blackout recorded this run on a real QNX 8.0 guest, rebuilt the disk as it would be after a power cut following each call, booted QNX on every distinct disk, ran the program's own recovery, and then ran the rules above. A finding says something about the program under test and how it uses the filesystem, nothing else.</p><p><b>Scope.</b> This report covers one recorded run of the workload above: every disk a power cut can leave during that run, under the model described here. A clean report says nothing about other inputs, concurrent writers or a failing disk.</p><p>Generated by Blackout 0.1.0 from <code>demos/meterd/recharge-buggy.yml</code>.</p></footer>
-</main><div id="tip"></div><script type="application/json" id="data">{"positions": [{"k": 0, "label": "before the workload", "name": "start", "object": "", "sync": false, "held": false, "acks": [], "state": "3fd0184fcacf", "same_as": [], "when": "This state is the disk before the workload. A power cut before the first call through after call 1 comes back to it, unless the periodic snapshot has fired since.", "window": [0, 1], "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": null, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "ok", "words": "holds", "output": "OK: balance 10000 matches the ledger, 0 used token(s)"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "na", "words": "does not apply yet: its ack has not gone out", "output": ""}], "replay": "blackout replay runs/prepaid-meter-recharge 0"}, {"k": 1, "label": "write tokens.used bytes=21", "name": "write", "object": "tokens.used", "sync": false, "held": false, "acks": [], "state": "5c9b1fbf92b2", "same_as": [2], "when": "A power cut comes back to this state only if the periodic snapshot fired after call 1 and before the next call. If it did, that is true for a power cut after call 1.", "window": [1, 1], "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": null, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "timer", "words": "broken, if the periodic snapshot lands here", "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "na", "words": "does not apply yet: its ack has not gone out", "output": ""}], "replay": "blackout replay runs/prepaid-meter-recharge 1"}, {"k": 2, "label": "fsync tokens.used", "name": "fsync", "object": "tokens.used", "sync": true, "held": false, "acks": [], "state": "5c9b1fbf92b2", "same_as": [1], "when": "This state is made durable by the program's own sync. A power cut after call 2 through after call 4 comes back to it, unless the periodic snapshot has fired since.", "window": [2, 4], "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": null, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "certain", "words": "broken, and made durable by the program's own sync", "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "certain", "words": "broken, and made durable by the program's own sync", "output": "FAIL: balance is 10000, expected at least 60000"}], "replay": "blackout replay runs/prepaid-meter-recharge 2"}, {"k": 3, "label": "open balance O_TRUNC", "name": "open", "object": "balance", "sync": false, "held": false, "acks": [], "state": "be29df4d1835", "same_as": [], "when": "A power cut comes back to this state only if the periodic snapshot fired after call 3 and before the next call. If it did, that is true for a power cut after call 3 through after call 4.", "window": [3, 4], "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance unreadable, reset to factory default 0"}, "chk": {"status": 0, "output": ""}, "retry": null, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "timer", "words": "broken, if the periodic snapshot lands here", "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "timer", "words": "broken, if the periodic snapshot lands here", "output": "FAIL: balance is 0, expected at least 60000"}], "replay": "blackout replay runs/prepaid-meter-recharge 3"}, {"k": 4, "label": "write balance bytes=6", "name": "write", "object": "balance", "sync": false, "held": false, "acks": ["recharge-ok"], "state": "e05ec60f6d3c", "same_as": [5], "when": "A power cut comes back to this state only if the periodic snapshot fired after call 4 and before the next call. If it did, that is true for a power cut after call 4.", "window": [4, 4], "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": null, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "ok", "words": "holds", "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "ok", "words": "holds", "output": "OK: balance 60000 is at least 60000"}], "replay": "blackout replay runs/prepaid-meter-recharge 4"}, {"k": 5, "label": "fsync balance", "name": "fsync", "object": "balance", "sync": true, "held": false, "acks": [], "state": "e05ec60f6d3c", "same_as": [4], "when": "This state is made durable by the program's own sync. A power cut after call 5 comes back to it, unless the periodic snapshot has fired since.", "window": [5, 5], "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": null, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "ok", "words": "holds", "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "ok", "words": "holds", "output": "OK: balance 60000 is at least 60000"}], "replay": "blackout replay runs/prepaid-meter-recharge 5"}], "recover": "meterd recover", "retry": "", "first": 2}</script>
+<footer><p><b>How to read this.</b> A sync can make a partial update durable. A later periodic snapshot can change the outcome at the same cut boundary. Replay opens a reconstructed candidate before application recovery. A live cut compares recovery output and rule verdicts. Several images can match.</p><p><b>Scope.</b> Blackout models one recorded trace on QNX Power-Safe. It treats supported calls as atomic. Coverage excludes other inputs, concurrent writers, untraced writes and hardware faults. Check incomplete evidence before releasing.</p><p>Generated by Blackout 0.1.0 from <code>demos/meterd/recharge-buggy.yml</code>.</p></footer>
+</main><div id="tip"></div><script type="application/json" id="data">{"positions": [{"k": 0, "label": "before the workload", "name": "start", "object": "", "sync": false, "held": false, "acks": [], "state": "9d79cbb51504", "same_as": [], "when": "This state is the disk before the workload. A power cut before the first call through after call 1 can recover it, unless the periodic snapshot has fired since.", "window": [0, 1], "missing": false, "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": {"analysed": true, "chkqnx6fs": {"status": 0, "output": ""}, "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "rules": {"retry leaves balance matching used tokens": {"ok": true, "status": 0, "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, "retry leaves exactly one credit after reboot": {"ok": true, "status": 0, "output": "OK: balance 60000 and one entry for token 4417-0092-5530"}}, "command": "meterd recharge --token 4417-0092-5530 --amount 50000", "retry_command": {"status": 0, "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000"}}, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "ok", "words": "holds", "output": "OK: balance 10000 matches the ledger, 0 used token(s)"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "na", "words": "does not apply yet: its ack has not gone out", "output": ""}], "replay": "./bin/blackout replay runs/prepaid-meter-recharge 0"}, {"k": 1, "label": "write tokens.used bytes=21", "name": "write", "object": "tokens.used", "sync": false, "held": false, "acks": [], "state": "6189641e549a", "same_as": [2], "when": "A power cut can recover this state only if the periodic snapshot fired after call 1 and before the next call. If it did, that is true for a power cut after call 1.", "window": [1, 1], "missing": false, "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": {"analysed": true, "chkqnx6fs": {"status": 0, "output": ""}, "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "rules": {"retry leaves balance matching used tokens": {"ok": false, "status": 1, "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"}, "retry leaves exactly one credit after reboot": {"ok": false, "status": 1, "output": "FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)"}}, "command": "meterd recharge --token 4417-0092-5530 --amount 50000", "retry_command": {"status": 1, "output": "TOKEN ALREADY USED 4417-0092-5530"}}, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "timer", "words": "broken, if the periodic snapshot lands here", "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "na", "words": "does not apply yet: its ack has not gone out", "output": ""}], "replay": "./bin/blackout replay runs/prepaid-meter-recharge 1"}, {"k": 2, "label": "fsync tokens.used", "name": "fsync", "object": "tokens.used", "sync": true, "held": false, "acks": [], "state": "6189641e549a", "same_as": [1], "when": "This state is made durable by the program's own sync. A power cut after call 2 through after call 4 can recover it, unless the periodic snapshot has fired since.", "window": [2, 4], "missing": false, "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": {"analysed": true, "chkqnx6fs": {"status": 0, "output": ""}, "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "balance 10000 is readable, nothing to do"}, "rules": {"retry leaves balance matching used tokens": {"ok": false, "status": 1, "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"}, "retry leaves exactly one credit after reboot": {"ok": false, "status": 1, "output": "FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)"}}, "command": "meterd recharge --token 4417-0092-5530 --amount 50000", "retry_command": {"status": 1, "output": "TOKEN ALREADY USED 4417-0092-5530"}}, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "certain", "words": "broken, and made durable by the program's own sync", "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "certain", "words": "broken, and made durable by the program's own sync", "output": "FAIL: balance is 10000, expected at least 60000"}], "replay": "./bin/blackout replay runs/prepaid-meter-recharge 2"}, {"k": 3, "label": "open balance O_TRUNC", "name": "open", "object": "balance", "sync": false, "held": false, "acks": [], "state": "2673604a6a08", "same_as": [], "when": "A power cut can recover this state only if the periodic snapshot fired after call 3 and before the next call. If it did, that is true for a power cut after call 3 through after call 4.", "window": [3, 4], "missing": false, "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance unreadable, reset to factory default 0"}, "chk": {"status": 0, "output": ""}, "retry": {"analysed": true, "chkqnx6fs": {"status": 0, "output": ""}, "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "balance unreadable, reset to factory default 0"}, "rules": {"retry leaves balance matching used tokens": {"ok": false, "status": 1, "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"}, "retry leaves exactly one credit after reboot": {"ok": false, "status": 1, "output": "FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)"}}, "command": "meterd recharge --token 4417-0092-5530 --amount 50000", "retry_command": {"status": 1, "output": "TOKEN ALREADY USED 4417-0092-5530"}}, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "timer", "words": "broken, if the periodic snapshot lands here", "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "timer", "words": "broken, if the periodic snapshot lands here", "output": "FAIL: balance is 0, expected at least 60000"}], "replay": "./bin/blackout replay runs/prepaid-meter-recharge 3"}, {"k": 4, "label": "write balance bytes=6", "name": "write", "object": "balance", "sync": false, "held": false, "acks": ["recharge-ok"], "state": "29f5011d6bed", "same_as": [5], "when": "A power cut can recover this state only if the periodic snapshot fired after call 4 and before the next call. If it did, that is true for a power cut after call 4.", "window": [4, 4], "missing": false, "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": {"analysed": true, "chkqnx6fs": {"status": 0, "output": ""}, "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "rules": {"retry leaves balance matching used tokens": {"ok": true, "status": 0, "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, "retry leaves exactly one credit after reboot": {"ok": true, "status": 0, "output": "OK: balance 60000 and one entry for token 4417-0092-5530"}}, "command": "meterd recharge --token 4417-0092-5530 --amount 50000", "retry_command": {"status": 1, "output": "TOKEN ALREADY USED 4417-0092-5530"}}, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "ok", "words": "holds", "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "ok", "words": "holds", "output": "OK: balance 60000 is at least 60000"}], "replay": "./bin/blackout replay runs/prepaid-meter-recharge 4"}, {"k": 5, "label": "fsync balance", "name": "fsync", "object": "balance", "sync": true, "held": false, "acks": [], "state": "29f5011d6bed", "same_as": [4], "when": "This state is made durable by the program's own sync. A power cut after call 5 can recover it, unless the periodic snapshot has fired since.", "window": [5, 5], "missing": false, "analysed": true, "unanalysed_reason": "", "recovery": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "chk": {"status": 0, "output": ""}, "retry": {"analysed": true, "chkqnx6fs": {"status": 0, "output": ""}, "mount": {"status": 0, "output": ""}, "recover": {"status": 0, "output": "balance 60000 is readable, nothing to do"}, "rules": {"retry leaves balance matching used tokens": {"ok": true, "status": 0, "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, "retry leaves exactly one credit after reboot": {"ok": true, "status": 0, "output": "OK: balance 60000 and one entry for token 4417-0092-5530"}}, "command": "meterd recharge --token 4417-0092-5530 --amount 50000", "retry_command": {"status": 1, "output": "TOKEN ALREADY USED 4417-0092-5530"}}, "rules": [{"name": "token used implies balance credited", "check": "meterctl verify", "status": "ok", "words": "holds", "output": "OK: balance 60000 matches the ledger, 1 used token(s)"}, {"name": "an acknowledged recharge survives", "check": "meterctl has-credit 60000", "status": "ok", "words": "holds", "output": "OK: balance 60000 is at least 60000"}], "replay": "./bin/blackout replay runs/prepaid-meter-recharge 5"}], "paired_calls": [], "recover": "meterd recover", "retry": "meterd recharge --token 4417-0092-5530 --amount 50000", "first": 2}</script>
 <script>
+document.addEventListener('click', async e => {
+  const c = e.target.closest('[data-copy]');
+  if (!c) return;
+  const text = c.dataset.copy;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.append(field);
+    field.select();
+    try { ok = document.execCommand('copy'); } catch {}
+    field.remove();
+    c.focus();
+  }
+  if (!ok && c.parentElement.querySelector('code')) {
+    const range = document.createRange();
+    range.selectNodeContents(c.parentElement.querySelector('code'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  c.textContent = ok ? 'Copied' : 'Select text to copy';
+  setTimeout(() => c.textContent = 'Copy', 1800);
+});
+
 const D = JSON.parse(document.getElementById('data').textContent);
 const P = D.positions, N = P.length - 1;
 const $ = (s, r) => (r || document).querySelector(s);
@@ -330,14 +488,25 @@ function select(k, scroll, updateHash) {
     bar.style.display = '';
     bar.style.gridColumn = (p.window[0] + 2) + ' / ' + (Math.min(p.window[1], N) + 3);
     lab.textContent = 'a power cut in this span can come back to the selected state';
-  } else { bar.style.display = 'none'; lab.textContent = 'no power cut comes back to the selected point'; }
+  } else {
+    bar.style.display = 'none';
+    lab.textContent = p.missing ? 'evidence is missing for this state' : 'no snapshot at this point';
+  }
 
   let h = '<h2>' + (k ? 'The disk after call ' + k : 'The disk before the workload') + '</h2>';
   h += '<p>' + esc(p.when) + '</p>';
+  if (p.replay) {
+    h += '<div class="cmd"><code>' + esc(p.replay) + '</code>' +
+      '<button class="small" data-copy="' + esc(p.replay) + '">Copy</button>' +
+      '<span class="hint">Reconstructed disk ' + esc(p.state) + '</span></div>';
+  }
+  if (D.paired_calls.includes(k)) {
+    h += '<p class="jump-row"><a href="#cut-pair-' + k + '">Compare live cuts at this call</a></p>';
+  }
   h += '<h3>Around this point</h3><ul class="around">';
   for (let j = Math.max(1, k - 2); j <= Math.min(N, k + 2); j++) {
     h += callLine(P[j], j === k);
-    if (j === k) h += '<li class="cut">power cut here: everything below never reached the disk</li>';
+    if (j === k) h += '<li class="cut">snapshot boundary · later changes are absent from this image</li>';
   }
   if (k === 0) h = h.replace('<ul class="around">', '<ul class="around"><li class="cut">power cut here: none of the calls below reached the disk</li>');
   h += '</ul>';
@@ -355,9 +524,13 @@ function select(k, scroll, updateHash) {
           '</div><div class="wd">' + esc(r.words) + '</div>' + (r.output ? '<pre>$ ' + esc(r.check) + '\n' + esc(r.output) + '</pre>' : '') + '</div></div>';
       });
       if (p.retry) {
-        h += '<h3>Retry and cold recheck</h3><p class="hint">Ran <code>' + esc(p.retry.command || D.retry || '') + '</code> after recovery, then cold-booted a fresh guest.</p>';
+        h += '<h3>Retry and cold recheck</h3><p class="hint"><code>' + esc(p.retry.command || D.retry || '') + '</code></p>';
         if (!p.retry.analysed) {
-          h += '<p><b>Not analysed after retry.</b> ' + esc(p.retry.unanalysed_reason || '') + '</p>';
+          h += '<p><b>Retry could not be checked.</b> ' + esc(p.retry.unanalysed_reason || '') + '</p>';
+          if (p.retry.retry_command) {
+            h += '<p>Retry exit status ' + esc(p.retry.retry_command.status) + '</p><pre>' +
+              esc(p.retry.retry_command.output || '') + '</pre>';
+          }
         } else {
           Object.keys(p.retry.rules || {}).forEach(nm => {
             const rr = p.retry.rules[nm];
@@ -370,9 +543,7 @@ function select(k, scroll, updateHash) {
       }
     }
     const sameList = p.same_as.map(j => j ? 'after call ' + j : 'before the workload').join(', ');
-    h += '<h3>See it yourself</h3><p class="hint">Boots QNX 8.0 on exactly this disk and opens a shell.' +
-      (p.same_as.length ? ' The disk is identical to ' + sameList + '.' : '') + '</p>' +
-      '<div class="cmd"><code>' + esc(p.replay) + '</code><button class="small" data-copy="' + esc(p.replay) + '">Copy</button><span class="hint">state ' + esc(p.state) + '</span></div>';
+    if (sameList) h += '<p class="hint">The reconstructed disk is identical to ' + esc(sameList) + '.</p>';
   }
   $('#detail').innerHTML = h;
   if (updateHash && window.history && history.replaceState) {
@@ -390,9 +561,17 @@ function hashCall() {
 
 document.addEventListener('click', e => {
   const hit = e.target.closest('[data-k]');
-  if (hit) { select(+hit.dataset.k, hit.classList.contains('goto'), true); return; }
-  const c = e.target.closest('[data-copy]');
-  if (c) { navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1200); }
+  if (!hit) return;
+  const k = +hit.dataset.k;
+  const showDetail = hit.classList.contains('inspect');
+  const goToTimeline = hit.classList.contains('goto');
+  select(k, goToTimeline, true);
+  if (showDetail) {
+    $('#detail').scrollIntoView({block: 'start'});
+    $('#detail').focus({preventScroll: true});
+  } else if (goToTimeline) {
+    $('.hit[data-k="' + k + '"]').focus({preventScroll: true});
+  }
 });
 document.addEventListener('keydown', e => {
   if (current === null || !document.activeElement.classList.contains('hit')) return;
@@ -403,7 +582,16 @@ document.addEventListener('keydown', e => {
 window.addEventListener('hashchange', () => {
   const k = hashCall();
   if (k !== null && k !== current) select(k, false, false);
+  revealLinkedDetails();
 });
+function revealLinkedDetails() {
+  const target = document.getElementById(window.location.hash.slice(1));
+  const details = target && target.closest('details');
+  if (details && !details.open) {
+    details.open = true;
+    target.scrollIntoView();
+  }
+}
 const tip = $('#tip');
 document.addEventListener('mousemove', e => {
   const hit = e.target.closest('.hit');
@@ -417,4 +605,5 @@ document.addEventListener('mousemove', e => {
 });
 const initial = hashCall();
 select(initial !== null ? initial : D.first, false, false);
+revealLinkedDetails();
 </script></body></html>

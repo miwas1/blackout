@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="blackout.gateway-config-update-fixed" tests="2" failures="0" errors="0" skipped="0">
+  <testcase classname="blackout.gateway-config-update-fixed" name="network and credentials are the same version" />
+  <testcase classname="blackout.gateway-config-update-fixed" name="an acknowledged configuration survives" />
+</testsuite>

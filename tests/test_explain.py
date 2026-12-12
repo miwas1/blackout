@@ -60,7 +60,7 @@ class Wording(unittest.TestCase):
     def test_own_sync(self):
         s = explain.finding_sentences(finding(model.OWN_SYNC, [2], 2, 4, True), 5)
         self.assertEqual(s[0], "The program's own sync at call 2 makes this state durable.")
-        self.assertEqual(s[1], "A power cut after call 2 through after call 4 comes back to it.")
+        self.assertEqual(s[1], "A power cut after call 2 through after call 4 can recover this state before a later snapshot.")
 
     def test_ack_before_any_sync_names_the_starting_disk(self):
         s = explain.finding_sentences(finding(model.ACKED, [0], 16, 16, True, "ok", 16), 16)

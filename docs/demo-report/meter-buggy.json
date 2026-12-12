@@ -1,0 +1,1011 @@
+{
+  "blackout": 2,
+  "provenance": {
+    "version": "0.1.0",
+    "commit": "ee92e6678c8e08e3ec2c1b2a2b3306e0580355b2",
+    "dirty": true,
+    "scenario_sha256": "b50f555c78c5024ee00533387da84b4d0f0130df4caa5e126cc666bd9f48531b",
+    "workload": "meterd recharge --token 4417-0092-5530 --amount 50000",
+    "files": {
+      "meterctl": "4a0f5c3cdf9299e1b27a2792f3243f542691dece8cbccf5fcb00374eee230687",
+      "meterd": "cda64d2cfdfb07dbf2a562a2a06e8842569c8cfbe828945e6da10251b54f5b33"
+    },
+    "checks": {
+      "meterctl": "4a0f5c3cdf9299e1b27a2792f3243f542691dece8cbccf5fcb00374eee230687"
+    },
+    "fixtures": {},
+    "engine": {
+      "__init__.py": "71a0f7d60968c1a9ef80613957080509f11e46e3cf023ac419a8cc0094e5ee58",
+      "__main__.py": "13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e",
+      "cli.py": "84d6a7d072924b4d7452b230f16d0eda08032c0e7abbdc806774488f9c872260",
+      "disk.py": "c8a765bb9ed5fcdd2260b94bc4a5cf9826647729a163ab0759ced63c92cea61e",
+      "evidence.py": "d9c02770567fd6b1ce57ebed5032bd8c7270574dce15a24056eac4729e6f662f",
+      "explain.py": "78a3178979c45a61af57332dc31eef4c61b6d8401a6481258b6dfcfce64df590",
+      "guest.py": "1356a334f994ecf796b978aad23b82b8afb3ff71e6359e671d9d7e4443d3e8aa",
+      "model.py": "1544381005954304c1464d7c1eec704701f8f943226201a7aff88a31b7e21fba",
+      "pipeline.py": "0ce12691aac570f6c9dd86545329b704006cd9100697face6848fef1badf3186",
+      "report.py": "b093aedbb4a8d919017871fd09e9f28918d78c2bbf699847a98fae2bac7cddf3",
+      "scenario.py": "c4ed687e558a2907fc0cc975efe5e075f3a704ac8d8c8c240dcc4ec96f0a710d",
+      "trace.py": "fe9f29bd4b3238b5be360a35372030a6e1a3c88768d7fb39b5fb073d7026a06b",
+      "wlog.py": "fde816f1ea6c647db141c333b45fbfcfc1d6c1209ea9ead3705dd5789e010a53"
+    },
+    "guest": {
+      "blackout-helper": "4faf79407078f5aa346674907b28006087aa5786a78714b9d67ac17bc8908230",
+      "disk": "ede93d28ac696794e66f22bd1eee45d85a55a27988aa34b130b7cb1b5234b681",
+      "ifs": "5f3c9e1f822788006910d32ae2ee65dc25e83fcd020cfda6100bf4f67014d690",
+      "libblackout.so": "20709aed8ec6b4aede5970ffbbef07e2496d775f692d38d4400a8c9ab7652722",
+      "mkqnx6fs": "451e2c5bb52e2a0fe7e80fcee8d3b0803855c936fa9cc6d3c9daa29b86c285e1"
+    }
+  },
+  "scenario": {
+    "name": "prepaid-meter-recharge",
+    "source": "demos/meterd/recharge-buggy.yml",
+    "disk_mib": 64,
+    "mount": "/meter",
+    "setup": "meterd init --balance 10000",
+    "workload": "meterd recharge --token 4417-0092-5530 --amount 50000",
+    "recover": "meterd recover",
+    "timeout": 60,
+    "acks": {
+      "recharge-ok": "RECHARGE OK"
+    },
+    "rules": [
+      {
+        "name": "token used implies balance credited",
+        "check": "meterctl verify",
+        "after_ack": null,
+        "applies_from": 0
+      },
+      {
+        "name": "an acknowledged recharge survives",
+        "check": "meterctl has-credit 60000",
+        "after_ack": "recharge-ok",
+        "applies_from": 2
+      }
+    ],
+    "retry": "meterd recharge --token 4417-0092-5530 --amount 50000",
+    "retry_statuses": [
+      0,
+      1
+    ],
+    "retry_rules": [
+      {
+        "name": "retry leaves balance matching used tokens",
+        "check": "meterctl verify",
+        "after_ack": null
+      },
+      {
+        "name": "retry leaves exactly one credit after reboot",
+        "check": "meterctl credited-once 60000 4417-0092-5530",
+        "after_ack": null
+      }
+    ]
+  },
+  "rule_templates": [
+    {
+      "name": "token used implies balance credited",
+      "check": "meterctl verify",
+      "after_ack": null
+    },
+    {
+      "name": "an acknowledged recharge survives",
+      "check": "meterctl has-credit 60000",
+      "after_ack": "recharge-ok"
+    }
+  ],
+  "target": {
+    "os": "QNX 8.0.0",
+    "arch": "x86pc",
+    "filesystem": "fs-qnx6",
+    "machine": "QEMU"
+  },
+  "workload_status": 0,
+  "program_output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000\n",
+  "calls": [
+    {
+      "k": 1,
+      "name": "write",
+      "detail": "/meter/tokens.used bytes=21",
+      "ret": 21,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "6189641e549a"
+    },
+    {
+      "k": 2,
+      "name": "fsync",
+      "detail": "/meter/tokens.used",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "6189641e549a"
+    },
+    {
+      "k": 3,
+      "name": "open",
+      "detail": "/meter/balance O_TRUNC",
+      "ret": 3,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "2673604a6a08"
+    },
+    {
+      "k": 4,
+      "name": "write",
+      "detail": "/meter/balance bytes=6",
+      "ret": 6,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "29f5011d6bed"
+    },
+    {
+      "k": 5,
+      "name": "fsync",
+      "detail": "/meter/balance",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "29f5011d6bed"
+    }
+  ],
+  "initial_state": "9d79cbb51504",
+  "events": [],
+  "acks": [
+    {
+      "name": "recharge-ok",
+      "after_call": 4
+    }
+  ],
+  "write_log": {
+    "entries": 42,
+    "writes": 31,
+    "flushes": 11
+  },
+  "states": {
+    "9d79cbb51504": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance 10000 is readable, nothing to do"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 10000 matches the ledger, 0 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 10000, expected at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "balance 60000 is readable, nothing to do"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 0,
+          "output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000"
+        }
+      }
+    },
+    "6189641e549a": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance 10000 is readable, nothing to do"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 10000, expected at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "balance 10000 is readable, nothing to do"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": false,
+            "status": 1,
+            "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": false,
+            "status": 1,
+            "output": "FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 1,
+          "output": "TOKEN ALREADY USED 4417-0092-5530"
+        }
+      }
+    },
+    "2673604a6a08": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance unreadable, reset to factory default 0"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 0, expected at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "balance unreadable, reset to factory default 0"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": false,
+            "status": 1,
+            "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": false,
+            "status": 1,
+            "output": "FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 1,
+          "output": "TOKEN ALREADY USED 4417-0092-5530"
+        }
+      }
+    },
+    "29f5011d6bed": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance 60000 is readable, nothing to do"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+        },
+        "an acknowledged recharge survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: balance 60000 is at least 60000"
+        }
+      },
+      "retry": {
+        "analysed": true,
+        "chkqnx6fs": {
+          "status": 0,
+          "output": ""
+        },
+        "mount": {
+          "status": 0,
+          "output": ""
+        },
+        "recover": {
+          "status": 0,
+          "output": "balance 60000 is readable, nothing to do"
+        },
+        "rules": {
+          "retry leaves balance matching used tokens": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 matches the ledger, 1 used token(s)"
+          },
+          "retry leaves exactly one credit after reboot": {
+            "ok": true,
+            "status": 0,
+            "output": "OK: balance 60000 and one entry for token 4417-0092-5530"
+          }
+        },
+        "command": "meterd recharge --token 4417-0092-5530 --amount 50000",
+        "retry_command": {
+          "status": 1,
+          "output": "TOKEN ALREADY USED 4417-0092-5530"
+        }
+      }
+    }
+  },
+  "not_analysed": [],
+  "pairs_checked": 10,
+  "pairs_unanalysed": 0,
+  "findings": [
+    {
+      "cls": "own-sync gap",
+      "rule": "token used implies balance credited",
+      "state": "6189641e549a",
+      "calls": [
+        2
+      ],
+      "first_cut": 2,
+      "last_cut": 4,
+      "certain": true,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "own-sync gap",
+      "live": {
+        "status": "confirmed",
+        "after_call": 2,
+        "waited_for_timer": false,
+        "matching_calls": [
+          2
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    },
+    {
+      "cls": "acknowledged but not durable",
+      "rule": "an acknowledged recharge survives",
+      "state": "6189641e549a",
+      "calls": [
+        2
+      ],
+      "first_cut": 4,
+      "last_cut": 4,
+      "certain": true,
+      "ack": "recharge-ok",
+      "ack_after": 4,
+      "detail": "FAIL: balance is 10000, expected at least 60000",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "acknowledged but not durable",
+      "live": {
+        "status": "confirmed",
+        "after_call": 4,
+        "waited_for_timer": false,
+        "matching_calls": [
+          2
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    },
+    {
+      "cls": "acknowledged but not durable",
+      "rule": "an acknowledged recharge survives",
+      "state": "2673604a6a08",
+      "calls": [
+        3
+      ],
+      "first_cut": 4,
+      "last_cut": 4,
+      "certain": false,
+      "ack": "recharge-ok",
+      "ack_after": 4,
+      "detail": "FAIL: balance is 0, expected at least 60000",
+      "recovery": "balance unreadable, reset to factory default 0",
+      "states": [
+        "2673604a6a08"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "acknowledged but not durable",
+      "live": {
+        "status": "confirmed",
+        "after_call": 4,
+        "waited_for_timer": false,
+        "snapshot_after": 3,
+        "matching_calls": [
+          3
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    },
+    {
+      "cls": "retry failed",
+      "rule": "retry leaves balance matching used tokens",
+      "state": "6189641e549a",
+      "calls": [
+        2
+      ],
+      "first_cut": 2,
+      "last_cut": 4,
+      "certain": true,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "retry failed",
+      "live": null
+    },
+    {
+      "cls": "retry failed",
+      "rule": "retry leaves exactly one credit after reboot",
+      "state": "6189641e549a",
+      "calls": [
+        2
+      ],
+      "first_cut": 2,
+      "last_cut": 4,
+      "certain": true,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "retry failed",
+      "live": null
+    },
+    {
+      "cls": "retry failed",
+      "rule": "retry leaves balance matching used tokens",
+      "state": "6189641e549a",
+      "calls": [
+        1
+      ],
+      "first_cut": 1,
+      "last_cut": 1,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "retry failed",
+      "live": null
+    },
+    {
+      "cls": "retry failed",
+      "rule": "retry leaves exactly one credit after reboot",
+      "state": "6189641e549a",
+      "calls": [
+        1
+      ],
+      "first_cut": 1,
+      "last_cut": 1,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "retry failed",
+      "live": null
+    },
+    {
+      "cls": "retry failed",
+      "rule": "retry leaves balance matching used tokens",
+      "state": "2673604a6a08",
+      "calls": [
+        3
+      ],
+      "first_cut": 3,
+      "last_cut": 4,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0",
+      "recovery": "balance unreadable, reset to factory default 0",
+      "states": [
+        "2673604a6a08"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "retry failed",
+      "live": null
+    },
+    {
+      "cls": "retry failed",
+      "rule": "retry leaves exactly one credit after reboot",
+      "state": "2673604a6a08",
+      "calls": [
+        3
+      ],
+      "first_cut": 3,
+      "last_cut": 4,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)",
+      "recovery": "balance unreadable, reset to factory default 0",
+      "states": [
+        "2673604a6a08"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "retry failed",
+      "live": null
+    },
+    {
+      "cls": "timer gap",
+      "rule": "token used implies balance credited",
+      "state": "6189641e549a",
+      "calls": [
+        1
+      ],
+      "first_cut": 1,
+      "last_cut": 1,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000",
+      "recovery": "balance 10000 is readable, nothing to do",
+      "states": [
+        "6189641e549a"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "timer gap",
+      "live": {
+        "status": "confirmed",
+        "after_call": 1,
+        "waited_for_timer": true,
+        "matching_calls": [
+          1
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    },
+    {
+      "cls": "timer gap",
+      "rule": "token used implies balance credited",
+      "state": "2673604a6a08",
+      "calls": [
+        3
+      ],
+      "first_cut": 3,
+      "last_cut": 4,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0",
+      "recovery": "balance unreadable, reset to factory default 0",
+      "states": [
+        "2673604a6a08"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "timer gap",
+      "live": {
+        "status": "confirmed",
+        "after_call": 3,
+        "waited_for_timer": true,
+        "matching_calls": [
+          3
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    }
+  ],
+  "notes": [],
+  "missing_snapshots": [],
+  "incomplete": [],
+  "live_cuts": [
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance 10000 is readable, nothing to do"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 10000, expected at least 60000"
+        }
+      },
+      "after_call": 1,
+      "waited_for_timer": true,
+      "program_output": "",
+      "acks": [],
+      "ack_differences": [],
+      "allowed_calls": [
+        0,
+        1
+      ],
+      "match": "exact",
+      "matching_calls": [
+        1
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance 10000 is readable, nothing to do"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 10000, expected at least 60000"
+        }
+      },
+      "after_call": 2,
+      "waited_for_timer": false,
+      "program_output": "",
+      "acks": [],
+      "ack_differences": [],
+      "allowed_calls": [
+        2
+      ],
+      "match": "exact",
+      "matching_calls": [
+        2
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance unreadable, reset to factory default 0"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 0, expected at least 60000"
+        }
+      },
+      "after_call": 3,
+      "waited_for_timer": true,
+      "program_output": "",
+      "acks": [],
+      "ack_differences": [],
+      "allowed_calls": [
+        2,
+        3
+      ],
+      "match": "exact",
+      "matching_calls": [
+        3
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance 10000 is readable, nothing to do"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 10000, expected at least 60000"
+        }
+      },
+      "after_call": 4,
+      "waited_for_timer": false,
+      "program_output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000\n",
+      "acks": [
+        {
+          "name": "recharge-ok",
+          "after_call": 4
+        }
+      ],
+      "ack_differences": [],
+      "allowed_calls": [
+        2,
+        3,
+        4
+      ],
+      "match": "exact",
+      "matching_calls": [
+        2
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "balance unreadable, reset to factory default 0"
+      },
+      "rules": {
+        "token used implies balance credited": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0"
+        },
+        "an acknowledged recharge survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: balance is 0, expected at least 60000"
+        }
+      },
+      "after_call": 4,
+      "waited_for_timer": false,
+      "program_output": "RECHARGE OK token=4417-0092-5530 credited=50000 balance=60000\n",
+      "acks": [
+        {
+          "name": "recharge-ok",
+          "after_call": 4
+        }
+      ],
+      "snapshot_after": 3,
+      "ack_differences": [],
+      "allowed_calls": [
+        3,
+        4
+      ],
+      "match": "exact",
+      "matching_calls": [
+        3
+      ]
+    }
+  ],
+  "problems": [
+    {
+      "rule": "token used implies balance credited",
+      "message": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000",
+      "findings": [
+        0,
+        9
+      ],
+      "classes": {
+        "own-sync gap": 1,
+        "timer gap": 1
+      },
+      "confirmed": 2
+    },
+    {
+      "rule": "an acknowledged recharge survives",
+      "message": "FAIL: balance is 10000, expected at least 60000",
+      "findings": [
+        1
+      ],
+      "classes": {
+        "acknowledged but not durable": 1
+      },
+      "confirmed": 1
+    },
+    {
+      "rule": "an acknowledged recharge survives",
+      "message": "FAIL: balance is 0, expected at least 60000",
+      "findings": [
+        2
+      ],
+      "classes": {
+        "acknowledged but not durable": 1
+      },
+      "confirmed": 1
+    },
+    {
+      "rule": "retry leaves balance matching used tokens",
+      "message": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 10000",
+      "findings": [
+        3,
+        5
+      ],
+      "classes": {
+        "retry failed": 2
+      },
+      "confirmed": 0
+    },
+    {
+      "rule": "retry leaves exactly one credit after reboot",
+      "message": "FAIL: balance 10000 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)",
+      "findings": [
+        4,
+        6
+      ],
+      "classes": {
+        "retry failed": 2
+      },
+      "confirmed": 0
+    },
+    {
+      "rule": "retry leaves balance matching used tokens",
+      "message": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0",
+      "findings": [
+        7
+      ],
+      "classes": {
+        "retry failed": 1
+      },
+      "confirmed": 0
+    },
+    {
+      "rule": "retry leaves exactly one credit after reboot",
+      "message": "FAIL: balance 0 (expected 60000), 1 entries for token 4417-0092-5530 (expected 1)",
+      "findings": [
+        8
+      ],
+      "classes": {
+        "retry failed": 1
+      },
+      "confirmed": 0
+    },
+    {
+      "rule": "token used implies balance credited",
+      "message": "FAIL: the ledger adds up to 60000 with 1 used token(s), but the balance is 0",
+      "findings": [
+        10
+      ],
+      "classes": {
+        "timer gap": 1
+      },
+      "confirmed": 1
+    }
+  ],
+  "results_dir": "runs/prepaid-meter-recharge"
+}

@@ -106,8 +106,55 @@ class ReportTests(unittest.TestCase):
         doc_a = sample_doc(incomplete=["the workload exited with status 2"], workload_status=2)
         doc_b = sample_doc()
         html_out = report.render_compare(doc_a, doc_b, "runs/a", "runs/b")
-        self.assertIn('class="verdict bad"', html_out)
+        self.assertIn('class="verdict bad incomplete"', html_out)
         self.assertIn("Incomplete run:", html_out)
+
+    def test_paired_cuts_show_observed_versions_and_rule_effects(self):
+        doc = sample_doc()
+        rule = doc["scenario"]["rules"][0]
+        rule.update(after_ack="ok", applies_from=1)
+        state = doc["states"][doc["initial_state"]]
+        immediate = dict(state, after_call=1, waited_for_timer=False, program_output="RECHARGE OK",
+                         matching_calls=[0], match="exact",
+                         recover={"status": 0, "output": "a.conf version 2, b.conf version 1, 0 leftovers"},
+                         rules={rule["name"]: {"ok": False, "status": 1, "output": "<failed>"}})
+        waited = dict(immediate, waited_for_timer=True, matching_calls=[1],
+                      recover={"status": 0, "output": "a.conf version 2, b.conf version 2, 0 leftovers"},
+                      rules={rule["name"]: {"ok": True, "status": 0}})
+        staged = dict(immediate, snapshot_after=0, program_output="STAGED")
+        doc["live_cuts"] = [immediate, staged, waited]
+        rendered = report.render_html(doc, doc["results_dir"])
+        pair = rendered.split('id="cut-pair-1" open>', 1)[1].split("</details>", 1)[0]
+        self.assertIn("Both cuts observed <code>RECHARGE OK</code>", pair)
+        self.assertIn('<tr class="changed"><th scope="row"><code>b.conf</code></th><td>Version 1</td><td>Version 2', pair)
+        self.assertIn('<span class="outcome failed">Failed</span>', pair)
+        self.assertIn("Inspect initial candidate", pair)
+        self.assertIn("Inspect candidate at call 1", pair)
+        self.assertNotIn("STAGED", pair)
+        self.assertIn("&lt;failed&gt;", rendered)
+
+        waited.update(acks=[], ack_differences=["missing ok"])
+        rendered = report.render_html(doc, doc["results_dir"])
+        pair = rendered.split('id="cut-pair-1" open>', 1)[1].split("</details>", 1)[0]
+        self.assertIn("Not applicable", pair)
+        self.assertIn("missing ok", pair)
+        self.assertNotIn("Inspect candidate at call 1", pair)
+
+    def test_uninterpreted_output_and_unavailable_evidence_are_visible(self):
+        doc = sample_doc()
+        state = doc["states"][doc["initial_state"]]
+        immediate = dict(state, after_call=1, waited_for_timer=False, program_output="",
+                         analysed=False, unanalysed_reason="Check did not finish",
+                         matching_calls=[], recover={"status": None, "output": ""})
+        waited = dict(state, after_call=1, waited_for_timer=True, program_output="",
+                      analysed=True, matching_calls=[1], match="verdicts",
+                      recover={"status": 0, "output": "<custom output>"})
+        doc["live_cuts"] = [immediate, waited]
+        rendered = report.render_html(doc, doc["results_dir"])
+        self.assertIn("Check did not finish", rendered)
+        self.assertIn("Not analysed", rendered)
+        self.assertIn("<pre>&lt;custom output&gt;</pre>", rendered)
+        self.assertNotIn("Inspect candidate at call 1", rendered)
 
 
 class RecoveryParsingTests(unittest.TestCase):

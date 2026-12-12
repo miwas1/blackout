@@ -1,0 +1,229 @@
+{
+  "blackout": 2,
+  "provenance": {
+    "version": "0.1.0",
+    "commit": "ee92e6678c8e08e3ec2c1b2a2b3306e0580355b2",
+    "dirty": true,
+    "scenario_sha256": "380555eb309b813462be0a1fcc0f0260d31303f1b0743e09b05b58c6b36ba751",
+    "workload": "cfgupd apply 2",
+    "files": {
+      "cfgcheck": "ea5dda73d7abedd08252469d0d928c4d2cbc2fa6432e35ed3362ef41400a5cd4",
+      "cfgupd": "2e5c64191d1d6676831ef09ceb9f1b41668dcd8c5c46cc7349e94daed2e18663"
+    },
+    "checks": {
+      "cfgcheck": "ea5dda73d7abedd08252469d0d928c4d2cbc2fa6432e35ed3362ef41400a5cd4"
+    },
+    "fixtures": {},
+    "engine": {
+      "__init__.py": "71a0f7d60968c1a9ef80613957080509f11e46e3cf023ac419a8cc0094e5ee58",
+      "__main__.py": "13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e",
+      "cli.py": "84d6a7d072924b4d7452b230f16d0eda08032c0e7abbdc806774488f9c872260",
+      "disk.py": "c8a765bb9ed5fcdd2260b94bc4a5cf9826647729a163ab0759ced63c92cea61e",
+      "evidence.py": "d9c02770567fd6b1ce57ebed5032bd8c7270574dce15a24056eac4729e6f662f",
+      "explain.py": "78a3178979c45a61af57332dc31eef4c61b6d8401a6481258b6dfcfce64df590",
+      "guest.py": "1356a334f994ecf796b978aad23b82b8afb3ff71e6359e671d9d7e4443d3e8aa",
+      "model.py": "1544381005954304c1464d7c1eec704701f8f943226201a7aff88a31b7e21fba",
+      "pipeline.py": "0ce12691aac570f6c9dd86545329b704006cd9100697face6848fef1badf3186",
+      "report.py": "b093aedbb4a8d919017871fd09e9f28918d78c2bbf699847a98fae2bac7cddf3",
+      "scenario.py": "c4ed687e558a2907fc0cc975efe5e075f3a704ac8d8c8c240dcc4ec96f0a710d",
+      "trace.py": "fe9f29bd4b3238b5be360a35372030a6e1a3c88768d7fb39b5fb073d7026a06b",
+      "wlog.py": "fde816f1ea6c647db141c333b45fbfcfc1d6c1209ea9ead3705dd5789e010a53"
+    },
+    "guest": {
+      "blackout-helper": "4faf79407078f5aa346674907b28006087aa5786a78714b9d67ac17bc8908230",
+      "disk": "ede93d28ac696794e66f22bd1eee45d85a55a27988aa34b130b7cb1b5234b681",
+      "ifs": "5f3c9e1f822788006910d32ae2ee65dc25e83fcd020cfda6100bf4f67014d690",
+      "libblackout.so": "20709aed8ec6b4aede5970ffbbef07e2496d775f692d38d4400a8c9ab7652722",
+      "mkqnx6fs": "451e2c5bb52e2a0fe7e80fcee8d3b0803855c936fa9cc6d3c9daa29b86c285e1"
+    }
+  },
+  "scenario": {
+    "name": "gateway-config-update-fixed",
+    "source": "demos/config/update-fixed.yml",
+    "disk_mib": 64,
+    "mount": "/cfg",
+    "setup": "cfgupd init",
+    "workload": "cfgupd apply 2",
+    "recover": "cfgupd recover",
+    "timeout": 60,
+    "acks": {
+      "applied": "CONFIG APPLIED"
+    },
+    "rules": [
+      {
+        "name": "network and credentials are the same version",
+        "check": "cfgcheck consistent",
+        "after_ack": null,
+        "applies_from": 0
+      },
+      {
+        "name": "an acknowledged configuration survives",
+        "check": "cfgcheck version-at-least 2",
+        "after_ack": "applied",
+        "applies_from": 5
+      }
+    ]
+  },
+  "rule_templates": [
+    {
+      "name": "network and credentials are the same version",
+      "check": "cfgcheck consistent",
+      "after_ack": null
+    },
+    {
+      "name": "an acknowledged configuration survives",
+      "check": "cfgcheck version-at-least 2",
+      "after_ack": "applied"
+    }
+  ],
+  "target": {
+    "os": "QNX 8.0.0",
+    "arch": "x86pc",
+    "filesystem": "fs-qnx6",
+    "machine": "QEMU"
+  },
+  "workload_status": 0,
+  "program_output": "CONFIG APPLIED version=2\n",
+  "calls": [
+    {
+      "k": 1,
+      "name": "open",
+      "detail": "/cfg/network.conf O_CREAT O_TRUNC",
+      "ret": 4,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": null
+    },
+    {
+      "k": 2,
+      "name": "write",
+      "detail": "/cfg/network.conf bytes=54",
+      "ret": 54,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": null
+    },
+    {
+      "k": 3,
+      "name": "open",
+      "detail": "/cfg/credentials.conf O_CREAT O_TRUNC",
+      "ret": 4,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": null
+    },
+    {
+      "k": 4,
+      "name": "write",
+      "detail": "/cfg/credentials.conf bytes=24",
+      "ret": 24,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": "5bf75749090f"
+    },
+    {
+      "k": 5,
+      "name": "fsync",
+      "detail": "/cfg",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "5bf75749090f"
+    }
+  ],
+  "initial_state": "acd59fab7149",
+  "events": [
+    {
+      "after_call": 0,
+      "name": "hold",
+      "detail": "/cfg"
+    },
+    {
+      "after_call": 4,
+      "name": "release",
+      "detail": "devctl settles=5"
+    }
+  ],
+  "acks": [
+    {
+      "name": "applied",
+      "after_call": 5
+    }
+  ],
+  "write_log": {
+    "entries": 31,
+    "writes": 24,
+    "flushes": 7
+  },
+  "states": {
+    "acd59fab7149": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 1, credentials.conf version 1, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: configuration is version 1, expected at least 2"
+        }
+      }
+    },
+    "5bf75749090f": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 2, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        },
+        "an acknowledged configuration survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        }
+      }
+    }
+  },
+  "not_analysed": [],
+  "pairs_checked": 7,
+  "pairs_unanalysed": 0,
+  "findings": [],
+  "notes": [],
+  "missing_snapshots": [],
+  "incomplete": [],
+  "live_cuts": [],
+  "problems": [],
+  "results_dir": "runs/after"
+}

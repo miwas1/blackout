@@ -52,7 +52,7 @@ def finding_sentences(f, n):
             first_line = "The program's own sync at call %d makes this state durable." % k
         else:
             first_line = "The program's own syncs at %s make these states durable." % call_range(ks)
-        return [first_line, "A power cut %s comes back to it." % cuts]
+        return [first_line, "A power cut %s can recover this state before a later snapshot." % cuts]
     if f["class"] == model.ACKED:
         operation = f.get("operation_id")
         name = "%s [id=%s]" % (f["ack"], operation) if operation is not None else f["ack"]
@@ -63,8 +63,8 @@ def finding_sentences(f, n):
                          else "the state after call %d" % k)
             else:
                 where = "the states at %s" % call_range(ks)
-            return [first, "A power cut %s comes back to %s, where the rule fails." % (cuts, where)]
-        return [first, "If the periodic snapshot last fired %s, a power cut %s comes back to a "
+            return [first, "A power cut %s can recover %s before a later snapshot. There the rule fails." % (cuts, where)]
+        return [first, "If the periodic snapshot last fired %s, a power cut %s can recover a "
                        "state that breaks the rule." % (_between(ks, n), cuts)]
     if f["class"] == model.RETRY:
         if f["certain"]:
@@ -78,7 +78,7 @@ def finding_sentences(f, n):
     if f["class"] == model.TIMER:
         return ["Only the periodic snapshot can make this state durable: it has to fire %s."
                 % _between(ks, n),
-                "Then a power cut %s comes back to it." % cuts]
+                "Then a power cut %s can recover this state before a later snapshot." % cuts]
     return ["The rule already fails on the disk before the workload starts. Check the setup."]
 
 
@@ -106,15 +106,18 @@ def live_sentence(f):
     else:
         how = "The virtual machine was killed %s." % where
     if live["status"] == "confirmed":
-        return "Confirmed by a real power cut. %s A fresh QNX guest came back to this state." % how
+        kind = "Recovery and check output matched" if live.get("match") == "exact" else "Only rule verdicts matched"
+        n = live.get("compatible_images", 1)
+        return ("Confirmed by a real power cut. %s %s %d reconstructed image%s. "
+                "Disk bytes were not compared." % (how, kind, n, "" if n == 1 else "s"))
     if live["status"] == "other state":
-        return ("A real power cut was tried. %s The guest came back to the state after call %d, "
+        return ("A real power cut was tried. %s The outcome matched a candidate after call %d, "
                 "which the model also allows there." % (how, live["matching_calls"][0]))
     if live["status"] == "not analysed":
         return "A real power cut was tried. %s The disk it left could not be analysed." % how
     if live["status"] == "ack missing":
         return "The live rerun did not emit this acknowledgment before the cut. The finding remains unconfirmed."
-    return ("A real power cut was tried. %s The guest came back to a state the model did not "
+    return ("A real power cut was tried. %s The guest reported an outcome the model did not "
             "predict for that point." % how)
 
 
@@ -175,7 +178,7 @@ def headline(doc):
         return "No findings on the states that could be analysed; %d could not." % len(not_analysed)
     if incomplete:
         return "Incomplete run: %s" % incomplete[0]
-    return "No findings. Every rule holds on every disk a power cut can leave in this run."
+    return "No findings. All applicable checks passed on the states modeled for this trace."
 
 
 def cell_statuses(doc):

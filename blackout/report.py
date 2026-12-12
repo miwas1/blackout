@@ -1,9 +1,10 @@
 """The report: one self-contained HTML page and a JUnit XML file, both from results.json."""
 import html
 import json
+import re
 import xml.etree.ElementTree as ET
 
-from . import __version__, model
+from . import __version__, model, trace
 from .explain import (CLASS_BLURB, ack_label, call_label, cell_statuses, cut_range, cut_timing, finding_sentences,
                       headline, live_sentence, problem_counts, problems, replay_command)
 
@@ -62,10 +63,10 @@ def _positions(doc, out_dir):
                     "can be taken here. A power cut can never come back to this point.")
         elif timeline.is_sync(k):
             what = "the disk before the workload" if k == 0 else "made durable by the program's own sync"
-            when = ("This state is %s. A power cut %s comes back to it, unless the periodic "
+            when = ("This state is %s. A power cut %s can recover it, unless the periodic "
                     "snapshot has fired since." % (what, cut_range(first, last, n)))
         else:
-            when = ("A power cut comes back to this state only if the periodic snapshot fired "
+            when = ("A power cut can recover this state only if the periodic snapshot fired "
                     "after call %d and before the next call. If it did, that is true for a power "
                     "cut %s." % (k, cut_range(first, last, n)))
         state = doc["states"].get(sid) if sid else None
@@ -101,15 +102,16 @@ def _positions(doc, out_dir):
 
 
 CSS = """
-:root{--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--line:#e7e7e7;--axis:#c2c2c2;
---good:#0aac23;--good-text:#006c10;--critical:#dc3c3d;--serious:#f18a59;--warning:#fbb315;
---accent:#257de0;--sel:#eaf2fd;--code:#f3f3f3}
-@media (prefers-color-scheme:dark){:root{--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
---line:#303030;--axis:#474747;--good-text:#53c556;--accent:#338ced;--sel:#1b2b40;--code:#232323}}
+:root{color-scheme:light dark;--page:#f3f5f8;--surface:#fff;--ink:#162333;--ink2:#536171;--line:#dbe2ea;--axis:#a8b6c5;
+--good:#00875f;--good-text:#00674c;--critical:#b92b42;--fail-text:#a22036;--serious:#a95c16;--warning:#fbb315;
+--review-text:#875111;--accent:#075ab8;--sel:#eaf2fd;--code:#edf2f7}
+@media (prefers-color-scheme:dark){:root{--page:#0c141e;--surface:#13202e;--ink:#eaf0f7;--ink2:#a7b6c8;
+--line:#2c3e51;--axis:#586c82;--good-text:#79e2b5;--fail-text:#ff9aaa;--review-text:#ffc781;
+--accent:#90beff;--sel:#20374f;--code:#0e1925}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1120px;margin:0 auto;padding:28px 16px 56px}
-h1{font-size:26px;line-height:1.2;margin:2px 0 14px}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.15;margin:5px 0 16px;overflow-wrap:anywhere}
 h2{font-size:17px;margin:0 0 4px}
 h3{font-size:15px;margin:0 0 6px}
 p{margin:0 0 10px}
@@ -119,10 +121,33 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .hint{color:var(--ink2);font-size:13px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:0 0 16px}
 .ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.verdict{display:flex;gap:10px;align-items:flex-start;font-size:17px;font-weight:600;border-left:4px solid var(--good);padding:10px 14px;background:var(--surface);border-radius:0 8px 8px 0;margin:0 0 16px}
-.verdict.bad{border-left-color:var(--critical)}
-.verdict .ic{width:22px;height:22px;margin-top:2px;color:var(--good-text)}
-.verdict.bad .ic{color:var(--critical)}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.report-nav{display:flex;gap:5px 18px;flex-wrap:wrap;margin:0 0 20px;font-size:14px}
+.verdict{--tone:var(--good-text);display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-left:4px solid var(--tone);padding:12px 16px;background:var(--surface);border-radius:10px;margin:0 0 14px}
+.verdict.bad,.outcome.failed{--tone:var(--fail-text)}
+.verdict.incomplete,.outcome.incomplete{--tone:var(--review-text)}
+.verdict .ic{width:22px;height:22px;margin-top:3px;color:var(--tone)}
+.verdict strong{display:block;color:var(--tone);font-size:17px}
+.verdict span{display:block;color:var(--ink2);overflow-wrap:anywhere}
+.cut-comparison h2{font-size:21px}
+.cut-pair{border-top:1px solid var(--line);padding:10px 0 0;margin:10px 0 0}
+.cut-pair summary{margin-bottom:6px}
+.cut-pair:target,.live-cut:target{scroll-margin-top:12px}
+.cut-ack{font-size:13px;margin:8px 0}
+.cut-ack code{white-space:pre-wrap;overflow-wrap:anywhere}
+.cut-table{table-layout:fixed}
+.cut-table th,.cut-table td{padding:8px;overflow-wrap:anywhere}
+.cut-table thead th{background:var(--code);color:var(--ink)}
+.cut-table thead th:first-child{width:27%}
+.cut-table pre{background:none;margin:0;padding:0}
+.cut-table .outcome{color:var(--tone,var(--good-text));font-weight:650}
+.cut-table .untested{color:var(--ink2)}
+.cut-table .changed{background:var(--sel);font-weight:650}
+.cut-table button{white-space:normal;text-align:left}
+.cut-table code{font-size:inherit}
+.live-cut{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
+.jump-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 16px}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
 .tile b{display:block;font-size:26px;line-height:1.15}
@@ -143,7 +168,7 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .chip .ic{width:10px;height:10px}
 .chip.sync{border-color:var(--ink);font-weight:600}
 .chip.sync .ic{fill:currentColor}
-.chip.ack{align-self:flex-end;border-color:var(--accent);margin-right:-10px}
+.chip.ack{color:var(--accent);background:var(--sel);border-color:var(--accent);font-weight:650}
 .chip.ack .ic{color:var(--accent)}
 .chip.held{border-style:dashed}
 .compact .chip span{display:none}.compact .chip{padding:0 3px}.compact .chip.ack{margin-right:0;align-self:center}
@@ -169,8 +194,8 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .badge .ic{width:12px;height:12px}
 .finding h3{margin:8px 0 4px;font-size:16px}
 .finding .blurb{color:var(--ink2);font-size:13px}
-.says{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:13px;margin:8px 0}
-.says dt{color:var(--ink2)}.says dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace}
+.says{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:4px 12px;font-size:13px;margin:8px 0}
+.says dt{color:var(--ink2);overflow-wrap:anywhere}.says dd{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .live{display:flex;gap:8px;align-items:flex-start;border-left:3px solid var(--good);padding:4px 10px;margin:8px 0;font-size:14px}
 .live .ic{color:var(--good-text);margin-top:3px}
 .flist{list-style:none;margin:0;padding:0}
@@ -180,7 +205,7 @@ pre{background:var(--code);border-radius:6px;padding:8px 10px;margin:4px 0 10px;
 .seen{color:var(--good-text);font-weight:600}
 @media (max-width:700px){.flist li{grid-template-columns:1fr}}
 .cmd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.cmd code{background:var(--code);padding:4px 8px;border-radius:6px}
+.cmd code{background:var(--code);padding:4px 8px;border-radius:6px;overflow-wrap:anywhere;min-width:0}
 button.small{font:inherit;font-size:12px;border:1px solid var(--axis);background:var(--surface);color:var(--ink);border-radius:6px;padding:2px 9px;cursor:pointer}
 button.small:hover{border-color:var(--accent)}
 .around{list-style:none;padding:0;margin:6px 0 12px;font-size:13px}
@@ -200,6 +225,11 @@ details summary{cursor:pointer;font-weight:600}
 footer{color:var(--ink2);font-size:13px;margin-top:8px}
 footer p{max-width:820px}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:5px 8px;border-radius:6px;max-width:320px;z-index:10;display:none}
+@media (max-width:480px){
+  .card{padding:12px}.cut-table th,.cut-table td{padding:6px 4px}
+  .cut-table thead th:first-child{width:44%}.cut-table pre{font-size:12px}
+  .says{grid-template-columns:1fr;row-gap:2px}.says dd{margin-bottom:6px}
+}
 """
 
 ICONS = """<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -212,7 +242,39 @@ ICONS = """<svg width="0" height="0" style="position:absolute" aria-hidden="true
 <symbol id="i-flag" viewBox="0 0 16 16"><path d="M4 14V2.5h7.5l-1.8 3 1.8 3H4"/></symbol>
 </defs></svg>"""
 
-JS = """
+COPY_JS = """
+document.addEventListener('click', async e => {
+  const c = e.target.closest('[data-copy]');
+  if (!c) return;
+  const text = c.dataset.copy;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.append(field);
+    field.select();
+    try { ok = document.execCommand('copy'); } catch {}
+    field.remove();
+    c.focus();
+  }
+  if (!ok && c.parentElement.querySelector('code')) {
+    const range = document.createRange();
+    range.selectNodeContents(c.parentElement.querySelector('code'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  c.textContent = ok ? 'Copied' : 'Select text to copy';
+  setTimeout(() => c.textContent = 'Copy', 1800);
+});
+"""
+
+JS = COPY_JS + """
 const D = JSON.parse(document.getElementById('data').textContent);
 const P = D.positions, N = P.length - 1;
 const $ = (s, r) => (r || document).querySelector(s);
@@ -246,10 +308,18 @@ function select(k, scroll, updateHash) {
 
   let h = '<h2>' + (k ? 'The disk after call ' + k : 'The disk before the workload') + '</h2>';
   h += '<p>' + esc(p.when) + '</p>';
+  if (p.replay) {
+    h += '<div class="cmd"><code>' + esc(p.replay) + '</code>' +
+      '<button class="small" data-copy="' + esc(p.replay) + '">Copy</button>' +
+      '<span class="hint">Reconstructed disk ' + esc(p.state) + '</span></div>';
+  }
+  if (D.paired_calls.includes(k)) {
+    h += '<p class="jump-row"><a href="#cut-pair-' + k + '">Compare live cuts at this call</a></p>';
+  }
   h += '<h3>Around this point</h3><ul class="around">';
   for (let j = Math.max(1, k - 2); j <= Math.min(N, k + 2); j++) {
     h += callLine(P[j], j === k);
-    if (j === k) h += '<li class="cut">power cut here: everything below never reached the disk</li>';
+    if (j === k) h += '<li class="cut">snapshot boundary · later changes are absent from this image</li>';
   }
   if (k === 0) h = h.replace('<ul class="around">', '<ul class="around"><li class="cut">power cut here: none of the calls below reached the disk</li>');
   h += '</ul>';
@@ -286,9 +356,7 @@ function select(k, scroll, updateHash) {
       }
     }
     const sameList = p.same_as.map(j => j ? 'after call ' + j : 'before the workload').join(', ');
-    h += '<h3>See it yourself</h3><p class="hint">Boots QNX 8.0 on exactly this disk and opens a shell.' +
-      (p.same_as.length ? ' The disk is identical to ' + sameList + '.' : '') + '</p>' +
-      '<div class="cmd"><code>' + esc(p.replay) + '</code><button class="small" data-copy="' + esc(p.replay) + '">Copy</button><span class="hint">state ' + esc(p.state) + '</span></div>';
+    if (sameList) h += '<p class="hint">The reconstructed disk is identical to ' + esc(sameList) + '.</p>';
   }
   $('#detail').innerHTML = h;
   if (updateHash && window.history && history.replaceState) {
@@ -306,9 +374,17 @@ function hashCall() {
 
 document.addEventListener('click', e => {
   const hit = e.target.closest('[data-k]');
-  if (hit) { select(+hit.dataset.k, hit.classList.contains('goto'), true); return; }
-  const c = e.target.closest('[data-copy]');
-  if (c) { navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1200); }
+  if (!hit) return;
+  const k = +hit.dataset.k;
+  const showDetail = hit.classList.contains('inspect');
+  const goToTimeline = hit.classList.contains('goto');
+  select(k, goToTimeline, true);
+  if (showDetail) {
+    $('#detail').scrollIntoView({block: 'start'});
+    $('#detail').focus({preventScroll: true});
+  } else if (goToTimeline) {
+    $('.hit[data-k="' + k + '"]').focus({preventScroll: true});
+  }
 });
 document.addEventListener('keydown', e => {
   if (current === null || !document.activeElement.classList.contains('hit')) return;
@@ -319,7 +395,16 @@ document.addEventListener('keydown', e => {
 window.addEventListener('hashchange', () => {
   const k = hashCall();
   if (k !== null && k !== current) select(k, false, false);
+  revealLinkedDetails();
 });
+function revealLinkedDetails() {
+  const target = document.getElementById(window.location.hash.slice(1));
+  const details = target && target.closest('details');
+  if (details && !details.open) {
+    details.open = true;
+    target.scrollIntoView();
+  }
+}
 const tip = $('#tip');
 document.addEventListener('mousemove', e => {
   const hit = e.target.closest('.hit');
@@ -333,6 +418,7 @@ document.addEventListener('mousemove', e => {
 });
 const initial = hashCall();
 select(initial !== null ? initial : D.first, false, false);
+revealLinkedDetails();
 """
 
 
@@ -469,12 +555,140 @@ def _facts(doc, positions):
     return h
 
 
-COPY_JS = """
-document.addEventListener('click', e => {
-  const c = e.target.closest('[data-copy]');
-  if (c) { navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1200); }
-});
-"""
+def _verdict(doc):
+    incomplete = doc.get("incomplete") or doc["not_analysed"]
+    findings = doc["findings"] or any(cut["violations"] for cut in doc.get("recovery_cuts", []))
+    if incomplete:
+        style, icon, label = "bad incomplete", "q", "Incomplete evidence"
+        if findings:
+            label = "Failures found · evidence incomplete"
+    elif findings:
+        style, icon, label = "bad", "x", "Failed"
+    else:
+        style, icon, label = "passed", "ok", "Passed"
+    return ('<div class="verdict %s">%s<div><strong>%s</strong><span>%s</span></div></div>'
+            % (style, _icon(icon), label, _e(headline(doc))))
+
+
+def _cut_acks(cut, scn):
+    if cut.get("acks") is not None:
+        return cut["acks"]
+    # Earlier reports stored only the workload's printed output.
+    output = trace.Output(cut["after_call"], cut.get("program_output", ""))
+    return trace.Trace([], [], [output]).acknowledgments(scn["acks"])
+
+
+def _rule_result(cut, rule, acks):
+    if rule.get("after_ack") and not any(
+            a["after_call"] <= cut["after_call"] and
+            model.ack_key(a["name"], a.get("id")) == model.ack_key(rule["after_ack"], rule.get("operation_id"))
+            for a in acks):
+        return "untested", "Not applicable"
+    result = cut.get("rules", {}).get(rule["name"], {})
+    if cut.get("recover", {}).get("status") not in (0, None):
+        return "incomplete", "Recovery failed"
+    if not cut["analysed"] or result.get("ok") is None or result.get("status", 0) is None:
+        return "incomplete", "Not analysed"
+    return ("passed", "Passed") if result["ok"] else ("failed", "Failed")
+
+
+def _step_result(cut, key):
+    status = cut.get(key, {}).get("status")
+    if status is None:
+        return "untested", "Not checked"
+    return ("passed", "Passed") if status == 0 else ("failed", "Failed")
+
+
+def _outcome(result):
+    css, label = result
+    return '<span class="outcome %s">%s</span>' % (css, label)
+
+
+def _version_fields(output):
+    """Show explicit version fields when recovery prints 'file version N, ...'."""
+    if not output:
+        return {}
+    fields = {}
+    for item in output.splitlines()[0].split(","):
+        field = re.fullmatch(r"([\w./-]+) version (\d+)", item.strip())
+        if not field:
+            break
+        name, version = field.groups()
+        if name in fields:
+            return {}
+        fields[name] = version
+    return fields if len(fields) >= 2 else {}
+
+
+def _cut_pairs(cuts):
+    by_call = {}
+    for index, cut in enumerate(cuts, 1):
+        if cut.get("snapshot_after") is None:
+            by_call.setdefault(cut["after_call"], {})[cut["waited_for_timer"]] = (index, cut)
+    return {k: (modes[False], modes[True]) for k, modes in by_call.items() if len(modes) == 2}
+
+
+def _paired_outcomes(doc, pairs, positions):
+    scn = doc["scenario"]
+    rows = ['<section class="card cut-comparison" id="live-comparison" aria-labelledby="comparison-title">',
+            '<h2 id="comparison-title">Live cuts at the same boundary</h2>']
+    w = rows.append
+    for index, k in enumerate(sorted(pairs, reverse=True)):
+        (immediate_index, immediate), (waited_index, waited) = pairs[k]
+        cuts = immediate, waited
+        acks = [_cut_acks(c, scn) for c in cuts]
+        output = [c.get("program_output", "").strip() for c in cuts]
+        recovery = [c.get("recover", {}).get("output", "").strip() for c in cuts]
+        versions = [_version_fields(text) for text in recovery]
+        w('<details class="cut-pair" id="cut-pair-%d"%s>' % (k, " open" if index == 0 else ""))
+        w("<summary>%s</summary>" % ("After call %d" % k if k else "Before the first call"))
+        ack_labels = [[ack_label(a) for a in events] for events in acks]
+        same_ack = ack_labels[0] and sorted(ack_labels[0]) == sorted(ack_labels[1])
+        shared_output = same_ack and output[0] and output[0] == output[1] and len(output[0]) <= 160
+        if shared_output:
+            w('<p class="cut-ack">Both cuts observed <code>%s</code></p>' % _e(output[0]))
+
+        w('<table class="cut-table"><thead><tr><th scope="col">Observed</th>'
+          '<th scope="col">Immediate cut</th><th scope="col">After the timer wait</th>'
+          '</tr></thead><tbody>')
+
+        def row(label, values, changed=False):
+            w('<tr%s><th scope="row">%s</th><td>%s</td><td>%s</td></tr>'
+              % (' class="changed"' if changed else '', label, *values))
+
+        if not shared_output and any(ack_labels):
+            row("Acknowledgments", [_e(", ".join(labels) or "None observed") for labels in ack_labels])
+        if any(c.get("ack_differences") for c in cuts):
+            row("Differences from trace", [_e(", ".join(c.get("ack_differences", [])) or "None") for c in cuts])
+        if versions[0] and versions[0].keys() == versions[1].keys():
+            for name in versions[0]:
+                row("<code>%s</code>" % _e(name), ["Version %s" % _e(v[name]) for v in versions],
+                    changed=versions[0][name] != versions[1][name])
+        elif any(recovery):
+            row("Recovery output", ["<pre>%s</pre>" % _e(text) if text else "No output" for text in recovery])
+        for key, label in (("chkqnx6fs", "Filesystem check"), ("mount", "Mount"), ("recover", "Recovery")):
+            if key != "recover" or scn["recover"]:
+                row(label, [_outcome(_step_result(c, key)) for c in cuts])
+        for rule in scn["rules"]:
+            results = [_rule_result(c, rule, seen) for c, seen in zip(cuts, acks)]
+            if any(status != "untested" for status, _ in results):
+                row(_e(rule["name"]), [_outcome(result) for result in results])
+        actions = []
+        for i, cut in zip((immediate_index, waited_index), cuts):
+            matches = cut.get("matching_calls", [])
+            link = '<a href="#live-cut-%d">Cut details</a>' % i
+            states = {positions[j]["state"] for j in matches if 0 <= j < len(positions)}
+            if (matches and 0 <= matches[0] < len(positions) and cut["analysed"]
+                    and cut.get("match") == "exact" and not cut.get("ack_differences")
+                    and None not in states and len(states) == 1):
+                j = matches[0]
+                label = "Inspect candidate at call %d" % j if j else "Inspect initial candidate"
+                link += '<div><button class="small inspect" data-k="%d">%s</button></div>' % (j, label)
+            actions.append(link)
+        row("Evidence", actions)
+        w("</tbody></table></details>")
+    w("</section>")
+    return rows
 
 
 def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
@@ -497,7 +711,9 @@ def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
     rules_a, acks_a = rule_signature(doc_a)
     rules_b, acks_b = rule_signature(doc_b)
     w('<div class="card"><dl class="meta">')
-    w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6).</dd>")
+    target = doc_a.get("target", {})
+    w("<dt>Target</dt><dd>%s, %s, in QEMU. Power-Safe filesystem (fs-qnx6).</dd>" %
+      (_e(target.get("os", "QNX 8.0")), _e(target.get("arch", "x86_64"))))
     if (rules_a, acks_a) == (rules_b, acks_b):
         w("<dt>Rules</dt><dd>Both runs were judged by the same rules: %s.</dd>"
           % ", ".join("%s (<code>%s</code>)" % (_e(name), _e(check)) for name, check, _ in rules_a))
@@ -512,11 +728,8 @@ def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
         n = len(doc["calls"])
         positions = _positions(doc, out_dir)
         cells = cell_statuses(doc)
-        bad = bool(doc["findings"] or doc["not_analysed"] or doc.get("incomplete")
-                   or any(cut["violations"] for cut in doc.get("recovery_cuts", [])))
         w('<h2 style="margin:26px 0 10px">%s</h2>' % _e(scn["name"]))
-        w('<div class="verdict %s">%s<span>%s</span></div>'
-          % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
+        w(_verdict(doc))
         h.extend(_facts(doc, positions))
         w('<section class="card"><p class="hint">Workload: <code>%s</code>%s</p>'
           % (_e(scn["workload"]),
@@ -536,8 +749,8 @@ def render_compare(doc_a, doc_b, dir_a, dir_b, link_a=None, link_b=None):
                      if live.get("status") == "confirmed" else ""))
             w("</ul></section>")
 
-    w("<footer><p><b>Scope.</b> Each half covers one recorded run: every disk a power cut can "
-      "leave during that run, under Blackout's model of the Power-Safe filesystem. A finding "
+    w("<footer><p><b>Scope.</b> Each half covers the candidate snapshots for one "
+      "recorded Power-Safe workload. A finding "
       "says something about the program under test and how it uses the filesystem, nothing "
       "else.</p><p>Generated by Blackout %s.</p></footer>" % _e(__version__))
     w("</main><script>%s</script></body></html>" % COPY_JS)
@@ -552,8 +765,8 @@ def render_html(doc, out_dir):
     cells = cell_statuses(doc)
     findings = doc["findings"]
     incomplete = doc.get("incomplete") or []
-    bad = bool(findings or doc["not_analysed"] or incomplete
-               or any(cut["violations"] for cut in doc.get("recovery_cuts", [])))
+    cuts = doc.get("live_cuts", [])
+    pairs = _cut_pairs(cuts)
 
     h = []
     w = h.append
@@ -562,12 +775,17 @@ def render_html(doc, out_dir):
     w("<title>Blackout: %s</title><style>%s</style></head><body>%s<main>" % (_e(scn["name"]), CSS, ICONS))
 
     w('<p class="eyebrow">Blackout report</p><h1>%s</h1>' % _e(scn["name"]))
-    w('<div class="verdict %s">%s<span>%s</span></div>'
-      % ("bad" if bad else "", _icon("x" if bad else "ok"), _e(headline(doc))))
-    w('<p><a href="#timeline">Timeline</a> · <a href="results.json">JSON</a> · '
-      '<a href="junit.xml">JUnit</a></p>')
+    w(_verdict(doc))
+    w('<nav class="report-nav" aria-label="Report sections"><a href="#timeline">Timeline</a>')
+    if pairs:
+        w('<a href="#live-comparison">Compare live cuts</a>')
+    elif cuts:
+        w('<a href="#live-cuts">Live cuts</a>')
+    w('<a href="results.json">JSON</a><a href="junit.xml">JUnit</a></nav>')
     for reason in incomplete:
         w('<p class="hint"><b>Incomplete</b> · %s</p>' % _e(reason))
+    if pairs:
+        h.extend(_paired_outcomes(doc, pairs, positions))
     if findings:
         h.extend(_problems_card(doc))
         w('<h2>Findings</h2>')
@@ -595,8 +813,11 @@ def render_html(doc, out_dir):
         w("</section>")
     h.extend(_facts(doc, positions))
     w('<details class="card"><summary>Workload details</summary><dl class="meta">')
-    w("<dt>Target</dt><dd>QNX 8.0, x86_64, in QEMU. Power-Safe filesystem (fs-qnx6) on a %d MiB disk "
-      "mounted at <code>%s</code>.</dd>" % (scn["disk_mib"], _e(scn["mount"])))
+    target = doc.get("target", {})
+    w("<dt>Target</dt><dd>%s, %s, in QEMU. Power-Safe filesystem (fs-qnx6) on a %d MiB disk "
+      "mounted at <code>%s</code>.</dd>" % (_e(target.get("os", "QNX 8.0")),
+                                             _e(target.get("arch", "x86_64")),
+                                             scn["disk_mib"], _e(scn["mount"])))
     w("<dt>Workload</dt><dd><code>%s</code></dd>" % _e(scn["workload"]))
     if scn["recover"]:
         w("<dt>Recovery</dt><dd><code>%s</code></dd>" % _e(scn["recover"]))
@@ -606,13 +827,13 @@ def render_html(doc, out_dir):
 
     # ---- timeline
     w('<section class="card" id="timeline"><h2>Timeline</h2>')
-    w('<p class="hint">Each column is the disk as a power cut would leave it after that call. '
+    w('<p class="hint">Each column shows a potential snapshot at one call. '
       'Select a column to see the calls around it and what the rules found there.</p>')
     h.extend(_timeline_grid(doc, positions, cells, interactive=True))
     h.extend(_legend(doc, cells))
     w("</section>")
 
-    w('<section class="card" id="detail"><p class="hint">Select a column on the timeline.</p></section>')
+    w('<section class="card" id="detail" tabindex="-1"><p class="hint">Select a column on the timeline.</p></section>')
 
     for note in doc["notes"]:
         if note not in incomplete:
@@ -622,33 +843,36 @@ def render_html(doc, out_dir):
           "of every verdict: %s.</p>" % (len(doc["not_analysed"]), _e(", ".join(doc["not_analysed"]))))
 
     # ---- live power cuts
-    if doc.get("live_cuts"):
-        w('<section class="card"><details><summary>Real power cuts run against this scenario (%d)'
-          "</summary>" % len(doc["live_cuts"]))
+    if cuts:
+        w('<section class="card" id="live-cuts"><details><summary>Live VM cuts (%d)'
+          "</summary>" % len(cuts))
         w('<p class="hint" style="margin-top:8px">Each of these ran the workload again on a fresh QNX '
-          "guest, killed the virtual machine at the chosen call boundary, and booted a new "
-          "guest on the disk that was left. Nothing in them is reconstructed.</p>")
-        for cut in doc["live_cuts"]:
+          "guest. Blackout terminated the VM at a call boundary and booted a fresh guest on the surviving disk.</p>")
+        for index, cut in enumerate(cuts, 1):
             t = cut["after_call"]
+            w('<div class="live-cut" id="live-cut-%d">' % index)
             w("<h3>Power cut %s%s</h3>" % (_e(cut_range(t, t, n)), _e(cut_timing(cut))))
             w('<dl class="says"><dt>program had printed</dt><dd>%s</dd>'
               % _e(cut["program_output"].strip() or "(nothing)"))
             if not cut["analysed"]:
-                w("<dt>result</dt><dd>not analysed: the disk could not be checked or mounted</dd></dl>")
+                w("<dt>Result unavailable</dt><dd>%s</dd></dl></div>"
+                  % _e(cut.get("unanalysed_reason", "The disk could not be checked or mounted.")))
                 continue
             w("<dt>recovery says</dt><dd>%s</dd>" % _e(cut["recover"]["output"] or "(nothing)"))
+            acks = _cut_acks(cut, scn)
             for rule in scn["rules"]:
-                outcome = cut["rules"][rule["name"]]
-                w("<dt>%s</dt><dd>%s</dd>" % (_e(rule["name"]),
-                                              _e(outcome["output"] or ("holds" if outcome["ok"] else "broken"))))
+                result = _rule_result(cut, rule, acks)
+                outcome = cut["rules"].get(rule["name"], {})
+                output = outcome.get("output") if result[0] != "untested" else None
+                w("<dt>%s</dt><dd>%s</dd>" % (_e(rule["name"]), _e(output or result[1])))
             if cut.get("matching_calls"):
                 names = " and ".join("before the workload" if k == 0 else "after call %d" % k
                                      for k in cut["matching_calls"])
-                w("<dt>reconstruction</dt><dd>predicted this: same %s as the rebuilt state %s</dd>"
+                w("<dt>reconstruction</dt><dd>matching %s for %s. Disk bytes were not compared.</dd>"
                   % ("output" if cut.get("match") == "exact" else "verdicts", _e(names)))
             else:
                 w("<dt>reconstruction</dt><dd>no rebuilt state the model allows here gives this outcome</dd>")
-            w("</dl>")
+            w("</dl></div>")
         w("</details></section>")
 
     # ---- table view
@@ -684,21 +908,18 @@ def render_html(doc, out_dir):
       % _e(doc["program_output"] or "(nothing)"))
     w("</details></section>")
 
-    w("<footer><p><b>How to read this.</b> QNX's Power-Safe filesystem comes back from a power cut "
-      "as its last stable snapshot. A snapshot is taken when a program calls fsync, and from a "
-      "periodic timer that can fire between any two calls. So a program never wakes up to half a "
-      "write, but it can wake up between two writes it meant to go together.</p>"
-      "<p>Blackout recorded this run on a real QNX 8.0 guest, rebuilt the disk as it would be "
-      "after a power cut following each call, booted QNX on every distinct disk, ran the "
-      "program's own recovery, and then ran the rules above. A finding says something about the "
-      "program under test and how it uses the filesystem, nothing else.</p>"
-      "<p><b>Scope.</b> This report covers one recorded run of the workload above: every disk a "
-      "power cut can leave during that run, under the model described here. A clean report "
-      "says nothing about other inputs, concurrent writers or a failing disk.</p>"
+    w("<footer><p><b>How to read this.</b> A sync can make a partial update durable. "
+      "A later periodic snapshot can change the outcome at the same cut boundary. "
+      "Replay opens a reconstructed candidate before application recovery. "
+      "A live cut compares recovery output and rule verdicts. Several images can match.</p>"
+      "<p><b>Scope.</b> Blackout models one recorded trace on QNX Power-Safe. It treats "
+      "supported calls as atomic. Coverage excludes other inputs, concurrent writers, "
+      "untraced writes and hardware faults. Check incomplete evidence before releasing.</p>"
       "<p>Generated by Blackout %s from <code>%s</code>.</p></footer>"
       % (_e(__version__), _e(scn.get("source") or scn.get("file", ""))))
 
-    data = {"positions": positions, "recover": scn["recover"], "retry": scn.get("retry", ""),
+    data = {"positions": positions, "paired_calls": list(pairs),
+            "recover": scn["recover"], "retry": scn.get("retry", ""),
             "first": findings[0]["calls"][0] if findings else 0}
     w('</main><div id="tip"></div><script type="application/json" id="data">%s</script>'
       % json.dumps(data).replace("</", "<\\/"))

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="blackout.gateway-config-update" tests="3" failures="3" errors="0" skipped="0">
+  <testcase classname="blackout.gateway-config-update" name="network and credentials are the same version [own-sync gap, call 7]">
+    <failure type="own-sync gap" message="The program's own sync at call 7 makes this state durable. A power cut after call 7 through the end of the run can recover this state before a later snapshot.">The program's own sync at call 7 makes this state durable.
+A power cut after call 7 through the end of the run can recover this state before a later snapshot.
+
+recovery says: network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed
+check says:    FAIL: network.conf is version 2 but credentials.conf is version 1
+./bin/blackout replay runs/before 7</failure>
+  </testcase>
+  <testcase classname="blackout.gateway-config-update" name="an acknowledged configuration survives [acknowledged but not durable, call 7]">
+    <failure type="acknowledged but not durable" message="The acknowledgment 'applied' went out after call 8. A power cut after call 8 can recover the state after call 7 before a later snapshot. There the rule fails.">The acknowledgment 'applied' went out after call 8.
+A power cut after call 8 can recover the state after call 7 before a later snapshot. There the rule fails.
+
+recovery says: network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed
+check says:    FAIL: network.conf is version 2 but credentials.conf is version 1
+./bin/blackout replay runs/before 7</failure>
+  </testcase>
+  <testcase classname="blackout.gateway-config-update" name="network and credentials are the same version [timer gap, call 4]">
+    <failure type="timer gap" message="Only the periodic snapshot can make this state durable: it has to fire after call 4 and before call 7. Then a power cut after call 4 through after call 6 can recover this state before a later snapshot.">Only the periodic snapshot can make this state durable: it has to fire after call 4 and before call 7.
+Then a power cut after call 4 through after call 6 can recover this state before a later snapshot.
+
+recovery says: network.conf version 2, credentials.conf version 1, 0 leftover file(s) removed
+check says:    FAIL: network.conf is version 2 but credentials.conf is version 1
+./bin/blackout replay runs/before 4</failure>
+  </testcase>
+</testsuite>

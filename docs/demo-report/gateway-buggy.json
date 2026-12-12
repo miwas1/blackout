@@ -1,0 +1,676 @@
+{
+  "blackout": 2,
+  "provenance": {
+    "version": "0.1.0",
+    "commit": "ee92e6678c8e08e3ec2c1b2a2b3306e0580355b2",
+    "dirty": true,
+    "scenario_sha256": "fddd806e8ff6104bb290a380072e4530dd86d1623d0bae768c1a2b7aba924663",
+    "workload": "cfgupd apply 2",
+    "files": {
+      "cfgcheck": "ea5dda73d7abedd08252469d0d928c4d2cbc2fa6432e35ed3362ef41400a5cd4",
+      "cfgupd": "41272fb79a40d913abe069f109d73a45a682b4e07a70b3bec369e6d0c7b9fa6e"
+    },
+    "checks": {
+      "cfgcheck": "ea5dda73d7abedd08252469d0d928c4d2cbc2fa6432e35ed3362ef41400a5cd4"
+    },
+    "fixtures": {},
+    "engine": {
+      "__init__.py": "71a0f7d60968c1a9ef80613957080509f11e46e3cf023ac419a8cc0094e5ee58",
+      "__main__.py": "13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e",
+      "cli.py": "84d6a7d072924b4d7452b230f16d0eda08032c0e7abbdc806774488f9c872260",
+      "disk.py": "c8a765bb9ed5fcdd2260b94bc4a5cf9826647729a163ab0759ced63c92cea61e",
+      "evidence.py": "d9c02770567fd6b1ce57ebed5032bd8c7270574dce15a24056eac4729e6f662f",
+      "explain.py": "78a3178979c45a61af57332dc31eef4c61b6d8401a6481258b6dfcfce64df590",
+      "guest.py": "1356a334f994ecf796b978aad23b82b8afb3ff71e6359e671d9d7e4443d3e8aa",
+      "model.py": "1544381005954304c1464d7c1eec704701f8f943226201a7aff88a31b7e21fba",
+      "pipeline.py": "0ce12691aac570f6c9dd86545329b704006cd9100697face6848fef1badf3186",
+      "report.py": "b093aedbb4a8d919017871fd09e9f28918d78c2bbf699847a98fae2bac7cddf3",
+      "scenario.py": "c4ed687e558a2907fc0cc975efe5e075f3a704ac8d8c8c240dcc4ec96f0a710d",
+      "trace.py": "fe9f29bd4b3238b5be360a35372030a6e1a3c88768d7fb39b5fb073d7026a06b",
+      "wlog.py": "fde816f1ea6c647db141c333b45fbfcfc1d6c1209ea9ead3705dd5789e010a53"
+    },
+    "guest": {
+      "blackout-helper": "4faf79407078f5aa346674907b28006087aa5786a78714b9d67ac17bc8908230",
+      "disk": "ede93d28ac696794e66f22bd1eee45d85a55a27988aa34b130b7cb1b5234b681",
+      "ifs": "5f3c9e1f822788006910d32ae2ee65dc25e83fcd020cfda6100bf4f67014d690",
+      "libblackout.so": "20709aed8ec6b4aede5970ffbbef07e2496d775f692d38d4400a8c9ab7652722",
+      "mkqnx6fs": "451e2c5bb52e2a0fe7e80fcee8d3b0803855c936fa9cc6d3c9daa29b86c285e1"
+    }
+  },
+  "scenario": {
+    "name": "gateway-config-update",
+    "source": "demos/config/update-buggy.yml",
+    "disk_mib": 64,
+    "mount": "/cfg",
+    "setup": "cfgupd init",
+    "workload": "cfgupd apply 2",
+    "recover": "cfgupd recover",
+    "timeout": 60,
+    "acks": {
+      "applied": "CONFIG APPLIED"
+    },
+    "rules": [
+      {
+        "name": "network and credentials are the same version",
+        "check": "cfgcheck consistent",
+        "after_ack": null,
+        "applies_from": 0
+      },
+      {
+        "name": "an acknowledged configuration survives",
+        "check": "cfgcheck version-at-least 2",
+        "after_ack": "applied",
+        "applies_from": 7
+      }
+    ]
+  },
+  "rule_templates": [
+    {
+      "name": "network and credentials are the same version",
+      "check": "cfgcheck consistent",
+      "after_ack": null
+    },
+    {
+      "name": "an acknowledged configuration survives",
+      "check": "cfgcheck version-at-least 2",
+      "after_ack": "applied"
+    }
+  ],
+  "target": {
+    "os": "QNX 8.0.0",
+    "arch": "x86pc",
+    "filesystem": "fs-qnx6",
+    "machine": "QEMU"
+  },
+  "workload_status": 0,
+  "program_output": "CONFIG APPLIED version=2\n",
+  "calls": [
+    {
+      "k": 1,
+      "name": "open",
+      "detail": "/cfg/network.conf.tmp O_CREAT O_TRUNC",
+      "ret": 3,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "c5b3380104c0"
+    },
+    {
+      "k": 2,
+      "name": "write",
+      "detail": "/cfg/network.conf.tmp bytes=54",
+      "ret": 54,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "1bb184507644"
+    },
+    {
+      "k": 3,
+      "name": "fsync",
+      "detail": "/cfg/network.conf.tmp",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "1bb184507644"
+    },
+    {
+      "k": 4,
+      "name": "rename",
+      "detail": "/cfg/network.conf.tmp -> /cfg/network.conf",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "c37ab065c6d0"
+    },
+    {
+      "k": 5,
+      "name": "open",
+      "detail": "/cfg/credentials.conf.tmp O_CREAT O_TRUNC",
+      "ret": 3,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "d59584742e37"
+    },
+    {
+      "k": 6,
+      "name": "write",
+      "detail": "/cfg/credentials.conf.tmp bytes=24",
+      "ret": 24,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "a1c60df5b6ae"
+    },
+    {
+      "k": 7,
+      "name": "fsync",
+      "detail": "/cfg/credentials.conf.tmp",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "a1c60df5b6ae"
+    },
+    {
+      "k": 8,
+      "name": "rename",
+      "detail": "/cfg/credentials.conf.tmp -> /cfg/credentials.conf",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": false,
+      "state": "0c801555d677"
+    }
+  ],
+  "initial_state": "f67d1e62ece5",
+  "events": [],
+  "acks": [
+    {
+      "name": "applied",
+      "after_call": 8
+    }
+  ],
+  "write_log": {
+    "entries": 61,
+    "writes": 44,
+    "flushes": 17
+  },
+  "states": {
+    "f67d1e62ece5": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 1, credentials.conf version 1, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: configuration is version 1, expected at least 2"
+        }
+      }
+    },
+    "c5b3380104c0": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 1, credentials.conf version 1, 1 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: configuration is version 1, expected at least 2"
+        }
+      }
+    },
+    "1bb184507644": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 1, credentials.conf version 1, 1 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: configuration is version 1, expected at least 2"
+        }
+      }
+    },
+    "c37ab065c6d0": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 1, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        }
+      }
+    },
+    "d59584742e37": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        }
+      }
+    },
+    "a1c60df5b6ae": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        }
+      }
+    },
+    "0c801555d677": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 2, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        },
+        "an acknowledged configuration survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        }
+      }
+    }
+  },
+  "not_analysed": [],
+  "pairs_checked": 19,
+  "pairs_unanalysed": 0,
+  "findings": [
+    {
+      "cls": "own-sync gap",
+      "rule": "network and credentials are the same version",
+      "state": "a1c60df5b6ae",
+      "calls": [
+        7
+      ],
+      "first_cut": 7,
+      "last_cut": 8,
+      "certain": true,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: network.conf is version 2 but credentials.conf is version 1",
+      "recovery": "network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed",
+      "states": [
+        "a1c60df5b6ae"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "own-sync gap",
+      "live": {
+        "status": "confirmed",
+        "after_call": 7,
+        "waited_for_timer": false,
+        "matching_calls": [
+          7
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    },
+    {
+      "cls": "acknowledged but not durable",
+      "rule": "an acknowledged configuration survives",
+      "state": "a1c60df5b6ae",
+      "calls": [
+        7
+      ],
+      "first_cut": 8,
+      "last_cut": 8,
+      "certain": true,
+      "ack": "applied",
+      "ack_after": 8,
+      "detail": "FAIL: network.conf is version 2 but credentials.conf is version 1",
+      "recovery": "network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed",
+      "states": [
+        "a1c60df5b6ae"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "acknowledged but not durable",
+      "live": {
+        "status": "confirmed",
+        "after_call": 8,
+        "waited_for_timer": false,
+        "matching_calls": [
+          7
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    },
+    {
+      "cls": "timer gap",
+      "rule": "network and credentials are the same version",
+      "state": "c37ab065c6d0",
+      "calls": [
+        4,
+        5,
+        6
+      ],
+      "first_cut": 4,
+      "last_cut": 6,
+      "certain": false,
+      "ack": null,
+      "ack_after": null,
+      "detail": "FAIL: network.conf is version 2 but credentials.conf is version 1",
+      "recovery": "network.conf version 2, credentials.conf version 1, 0 leftover file(s) removed",
+      "states": [
+        "c37ab065c6d0",
+        "d59584742e37",
+        "a1c60df5b6ae"
+      ],
+      "operation_id": null,
+      "rule_template": null,
+      "class": "timer gap",
+      "live": {
+        "status": "confirmed",
+        "after_call": 4,
+        "waited_for_timer": true,
+        "matching_calls": [
+          4
+        ],
+        "match": "exact",
+        "compatible_images": 1
+      }
+    }
+  ],
+  "notes": [],
+  "missing_snapshots": [],
+  "incomplete": [],
+  "live_cuts": [
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 1, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        }
+      },
+      "after_call": 4,
+      "waited_for_timer": true,
+      "program_output": "",
+      "acks": [],
+      "ack_differences": [],
+      "allowed_calls": [
+        3,
+        4
+      ],
+      "match": "exact",
+      "matching_calls": [
+        4
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        }
+      },
+      "after_call": 7,
+      "waited_for_timer": false,
+      "program_output": "",
+      "acks": [],
+      "ack_differences": [],
+      "allowed_calls": [
+        7
+      ],
+      "match": "exact",
+      "matching_calls": [
+        7
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 1, 1 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: network.conf is version 2 but credentials.conf is version 1"
+        }
+      },
+      "after_call": 8,
+      "waited_for_timer": false,
+      "program_output": "CONFIG APPLIED version=2\n",
+      "acks": [
+        {
+          "name": "applied",
+          "after_call": 8
+        }
+      ],
+      "ack_differences": [],
+      "allowed_calls": [
+        7,
+        8
+      ],
+      "match": "exact",
+      "matching_calls": [
+        7
+      ]
+    },
+    {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 2, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        },
+        "an acknowledged configuration survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        }
+      },
+      "after_call": 8,
+      "waited_for_timer": true,
+      "program_output": "CONFIG APPLIED version=2\n",
+      "acks": [
+        {
+          "name": "applied",
+          "after_call": 8
+        }
+      ],
+      "ack_differences": [],
+      "allowed_calls": [
+        7,
+        8
+      ],
+      "match": "exact",
+      "matching_calls": [
+        8
+      ]
+    }
+  ],
+  "problems": [
+    {
+      "rule": "network and credentials are the same version",
+      "message": "FAIL: network.conf is version 2 but credentials.conf is version 1",
+      "findings": [
+        0,
+        2
+      ],
+      "classes": {
+        "own-sync gap": 1,
+        "timer gap": 1
+      },
+      "confirmed": 2
+    },
+    {
+      "rule": "an acknowledged configuration survives",
+      "message": "FAIL: network.conf is version 2 but credentials.conf is version 1",
+      "findings": [
+        1
+      ],
+      "classes": {
+        "acknowledged but not durable": 1
+      },
+      "confirmed": 1
+    }
+  ],
+  "results_dir": "runs/before"
+}

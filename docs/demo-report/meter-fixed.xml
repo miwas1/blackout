@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="blackout.prepaid-meter-recharge-fixed" tests="4" failures="0" errors="0" skipped="0">
+  <testcase classname="blackout.prepaid-meter-recharge-fixed" name="token used implies balance credited" />
+  <testcase classname="blackout.prepaid-meter-recharge-fixed" name="an acknowledged recharge survives" />
+  <testcase classname="blackout.prepaid-meter-recharge-fixed" name="retry leaves balance matching used tokens" />
+  <testcase classname="blackout.prepaid-meter-recharge-fixed" name="retry leaves exactly one credit after reboot" />
+</testsuite>
