@@ -65,7 +65,7 @@ make
 
 **New project.** Blackout was created in the submission period. The first local commit is dated 9 December 2026. The project includes the target interposer, Linux reconstruction and replay engine, test workloads, offline reports and codelab.
 
-**Evidence of QNX use.** Our Linux host tests applications inside QNX 8.0.0. The Makefile cross-builds target C with `qcc -Vgcc_ntox86_64`. The guest is built with `mkqnximage`. See `target/libblackout.c` for the snapshot hold and release handling, `target/blackout-helper.c` for the filesystem-flag checks, and `blackout/pipeline.py` for live VM cuts and replay. At 1:11 in the video the guest prints its OS version and the checker detects mismatched versions.
+**Evidence of QNX use.** Our Linux host tests applications inside QNX 8.0.0. The Makefile cross-builds target C with `qcc -Vgcc_ntox86_64`. The guest is built with `mkqnximage`. See `target/libblackout.c` for the snapshot hold and release handling, `target/blackout-helper.c` for the filesystem-flag checks, and `blackout/pipeline.py` for live VM cuts and replay. At 1:16 in the video the guest prints its OS version and the checker detects mismatched versions.
 
 **Try without an SDK.** Clone the repository and open `docs/demo-report/gateway-buggy.html` and `gateway-compare.html` in a browser. Select call 7 on the timeline. Run `make test` for host-only tests.
 
