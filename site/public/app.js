@@ -1,5 +1,47 @@
 document.documentElement.classList.add('js');
 
+// Interface text written by this script, in the page's language.
+const strings = {
+  en: {
+    copy: 'Copy', copyLabel: 'Copy code block', copied: 'Copied', selected: 'Selected',
+    copiedStatus: 'Code copied to clipboard.', selectedStatus: 'Code selected. Use your copy shortcut.',
+    browse: 'Browse guide sections', none: 'No matching sections.',
+    count: (n) => n + (n === 1 ? ' matching section' : ' matching sections'),
+  },
+  fr: {
+    copy: 'Copier', copyLabel: 'Copier le bloc de code', copied: 'Copié', selected: 'Sélectionné',
+    copiedStatus: 'Code copié dans le presse-papiers.', selectedStatus: 'Code sélectionné. Utilisez votre raccourci de copie.',
+    browse: 'Parcourir les sections du guide', none: 'Aucune section correspondante.',
+    count: (n) => n + (n === 1 ? ' section correspondante' : ' sections correspondantes'),
+  },
+  de: {
+    copy: 'Kopieren', copyLabel: 'Codeblock kopieren', copied: 'Kopiert', selected: 'Markiert',
+    copiedStatus: 'Code in die Zwischenablage kopiert.', selectedStatus: 'Code markiert. Kopieren Sie ihn mit Ihrem Tastenkürzel.',
+    browse: 'Abschnitte des Leitfadens', none: 'Keine passenden Abschnitte.',
+    count: (n) => n + (n === 1 ? ' passender Abschnitt' : ' passende Abschnitte'),
+  },
+  ja: {
+    copy: 'コピー', copyLabel: 'コードブロックをコピー', copied: 'コピー済み', selected: '選択済み',
+    copiedStatus: 'コードをクリップボードにコピーしました。', selectedStatus: 'コードを選択しました。コピーのショートカットを使用してください。',
+    browse: 'ガイドのセクション一覧', none: '一致するセクションはありません。',
+    count: (n) => n + ' 件のセクションが一致しました',
+  },
+};
+const text = strings[document.documentElement.lang] || strings.en;
+
+const languageMenu = document.querySelector('.lang-menu');
+if (languageMenu) {
+  document.addEventListener('click', (event) => {
+    if (languageMenu.open && !languageMenu.contains(event.target)) languageMenu.open = false;
+  });
+  languageMenu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && languageMenu.open) {
+      languageMenu.open = false;
+      languageMenu.querySelector('summary').focus();
+    }
+  });
+}
+
 const menuButton = document.querySelector('.menu-trigger');
 const sidebar = document.querySelector('.sidebar');
 const searchButton = document.querySelector('#open-search');
@@ -56,7 +98,7 @@ async function copyCode(code) {
   if (navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(code.textContent);
-      return 'Copied';
+      return true;
     } catch {
       // Keep the code selectable when the browser denies access to the clipboard.
     }
@@ -66,7 +108,7 @@ async function copyCode(code) {
   range.selectNodeContents(code);
   selection.removeAllRanges();
   selection.addRange(range);
-  return 'Selected';
+  return false;
 }
 
 for (const block of document.querySelectorAll('.code-block')) {
@@ -78,15 +120,15 @@ for (const block of document.querySelectorAll('.code-block')) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'copy-button';
-  button.textContent = 'Copy';
-  button.setAttribute('aria-label', 'Copy code block');
+  button.textContent = text.copy;
+  button.setAttribute('aria-label', text.copyLabel);
   let reset;
   button.addEventListener('click', async () => {
-    const status = await copyCode(code);
-    button.textContent = status;
-    copyStatus.textContent = status === 'Copied' ? 'Code copied to clipboard.' : 'Code selected. Use your copy shortcut.';
+    const copied = await copyCode(code);
+    button.textContent = copied ? text.copied : text.selected;
+    copyStatus.textContent = copied ? text.copiedStatus : text.selectedStatus;
     clearTimeout(reset);
-    reset = setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+    reset = setTimeout(() => { button.textContent = text.copy; }, 1800);
   });
   const pre = block.querySelector('pre');
   pre.tabIndex = 0;
@@ -136,8 +178,8 @@ if (typeof searchDialog.showModal === 'function') {
       .sort((a, b) => b.score - a.score);
     const visible = matches.slice(0, query ? 10 : 6);
     searchStatus.textContent = query
-      ? (matches.length ? matches.length + (matches.length === 1 ? ' matching section' : ' matching sections') : 'No matching sections.')
-      : 'Browse guide sections';
+      ? (matches.length ? text.count(matches.length) : text.none)
+      : text.browse;
     searchResults.replaceChildren();
     for (const { entry } of visible) {
       const item = document.createElement('li');

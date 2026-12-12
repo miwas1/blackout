@@ -18,6 +18,23 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site/dist
 Open `http://127.0.0.1:8080/`. Try the search box, copy a code block, and open the sample
 comparison. You can also open `site/dist/index.html` from your file manager.
 
+## Languages
+
+The guide is published in English at `/`, French at `/fr/`, German at `/de/` and Japanese at
+`/ja/`. English in `public/index.html` is the source. Each translation is a full copy in
+`i18n/<code>.html` with the same markup, ids, links and code; only the readable text
+differs. The build refuses a translation whose tags, ids, links, code blocks or `<kbd>` keys
+differ from the English page, so update every translation when you change the English
+markup or code. Release notes stay in English on every page.
+
+The build injects the language switcher at `<!-- language-switch -->` and the canonical and
+`hreflang` links at `<!-- alternates -->`. `public/lang.js` sends a first visit to the English
+home page to the guide in the browser's preferred language and remembers a language picked
+from the switcher; a page opened by its language URL is always shown as is. The interface
+text that `public/app.js` writes, such as **Copy** and the search status, is in its `strings`
+table. To add a language, add its translation, an entry in `languages` in `build.mjs`, its
+code in `SUPPORTED` in `lang.js` and its `strings` in `app.js`.
+
 ## Release notes and developer feedback
 
 Edit [CHANGELOG.md](../CHANGELOG.md) for user-facing changes. Put newer releases first,

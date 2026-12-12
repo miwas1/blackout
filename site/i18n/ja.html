@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Blackout のセットアップ方法、QNX 8.0 での電源断からのリカバリのテスト、失敗のリプレイ、CI での永続性のリグレッション検出について説明します。">
+  <meta name="theme-color" content="#fcfaf6">
+  <title>Blackout ドキュメント | QNX 向け電源断テスト</title>
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+  <!-- alternates -->
+  <script src="lang.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">ドキュメント本文へスキップ</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#overview" class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Blackout<span class="brand-docs">Docs</span></span></a>
+      <button class="search-trigger" type="button" id="open-search" hidden><span class="search-icon" aria-hidden="true"></span><span>ドキュメントを検索</span><kbd>/</kbd></button>
+      <div class="header-links">
+        <!-- language-switch -->
+        <a href="https://github.com/miwas1/blackout">GitHub <span aria-hidden="true">↗</span></a>
+        <button class="menu-trigger" type="button" aria-expanded="false" aria-controls="guide-nav" hidden>メニュー</button>
+      </div>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" id="guide-nav">
+      <nav aria-label="ガイド">
+        <p class="nav-label">はじめに</p>
+        <a href="#overview" aria-current="location">概要</a>
+        <a href="#setup">インストールとビルド</a>
+        <a href="#first-run">最初のシナリオを実行する</a>
+        <p class="nav-label">Blackout を使う</p>
+        <a href="#scenarios">シナリオを書く</a>
+        <a href="#rules">チェックを書く</a>
+        <a href="#reports">レポートを読む・共有する</a>
+        <a href="#power-cuts">確認とリプレイ</a>
+        <a href="#recovery">リトライとリカバリのテスト</a>
+        <a href="#ci">CI でビルドを比較する</a>
+        <p class="nav-label">リファレンス</p>
+        <a href="#examples">ワークロードの例</a>
+        <a href="#validation">QNX での検証</a>
+        <a href="#commands">コマンドリファレンス</a>
+        <a href="#troubleshooting">トラブルシューティング</a>
+        <a href="#model">Blackout の仕組み</a>
+        <a href="#release-notes">リリースノート</a>
+        <a href="#report-an-issue">問題を報告する</a>
+      </nav>
+      <a class="sidebar-report" href="reports/meter-buggy.html">サンプルレポートを開く <span aria-hidden="true">↗</span></a>
+    </aside>
+    <main id="content" tabindex="-1">
+      <section id="overview" aria-labelledby="overview-title" class="hero doc-section">
+        <p class="eyebrow">ドキュメント <span></span> 概要</p>
+        <h1 id="overview-title">QNX アプリケーションの<br class="hero-break">電源断テスト<span>。</span></h1>
+        <p class="hero-lead">突然の電源断の後に、アプリケーションが何を復元するかを確かめられます。ワークロードを記録し、再起動後に何が残るかをチェックし、ルールに違反したディスクをそのままリプレイできます。</p>
+        <div class="hero-actions">
+          <a class="primary" href="#setup">はじめる <span aria-hidden="true">↓</span></a>
+          <a class="secondary" href="reports/meter-compare.html">比較レポートのサンプルを見る <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="flow" aria-label="Blackout の実行の流れ">
+          <div><span class="flow-symbol record-symbol" aria-hidden="true"></span><strong>記録</strong><small>QNX 上でワークロードを実行します。</small></div>
+          <div><span class="flow-symbol rebuild-symbol" aria-hidden="true"></span><strong>再構築</strong><small>候補ディスクごとにリカバリを実行します。</small></div>
+          <div><span class="flow-symbol replay-symbol" aria-hidden="true"></span><strong>検証</strong><small>ルールをチェックし、失敗をリプレイします。</small></div>
+        </div>
+        <p class="hero-note">Blackout は、Linux の開発マシンまたはローカルの CI ランナー上で動作します。ヘルパーは一時的な QNX ゲスト内で動作します。修復は、アプリケーション自身のリカバリコードが行います。</p>
+      </section>
+
+      <section id="setup" aria-labelledby="setup-title" class="doc-section">
+        <p class="eyebrow">はじめに</p>
+        <h2 id="setup-title">インストールとビルド</h2>
+        <p>CLI を使うには、リポジトリをクローンします。ゲストイメージとターゲットバイナリは、ご自身の QNX SDK でビルドします。ホスト側のコマンドは、リポジトリのルートから実行してください。</p>
+        <div class="facts">
+          <div><span>ホスト</span><strong>Linux、Python 3.9+、Make</strong></div>
+          <div><span>ゲスト</span><strong>QNX SDP 8.0 · x86_64</strong></div>
+          <div><span>ツールチェーン</span><strong>qcc 12.2.0 · QEMU</strong></div>
+        </div>
+        <h3 id="host-tools">ホストツールと SDK をインストールする</h3>
+        <p>Debian または Ubuntu では、以下のホストツールをインストールします。QEMU は <code>blklogwrites</code> ドライバに対応している必要があります。KVM が利用できる場合は、ゲストの起動が高速になります。</p>
+        <div class="code-block" data-language="Shell"><pre><code>sudo apt-get update
+sudo apt-get install -y git python3 make openssh-client qemu-system-x86 qemu-utils
+git clone https://github.com/miwas1/blackout.git
+cd blackout</code></pre></div>
+        <p>QNX SDP 8.0 は QNX Software Center からインストールします。SDK が <code>~/qnx800</code> にある場合は、以下のコマンドを実行します。SDK が別の場所にある場合は、先に <code>QNX_BASE</code> を設定してください。[<a href="https://qnx.software/en/developers/get-started/qnx-everywhere">QNX Everywhere</a>]</p>
+        <div class="code-block" data-language="Shell"><pre><code>source "${QNX_BASE:-$HOME/qnx800}/qnxsdp-env.sh"
+./scripts/build-guest.sh
+make
+./bin/blackout doctor</code></pre></div>
+        <p>ゲストのビルドは <code>mkqnximage</code> を呼び出し、<code>guest/</code> の下にローカルの SSH 鍵を作成します。Makefile は <code>qcc -Vgcc_ntox86_64</code> を使って、ヘルパー、インターポーザ、デモを <code>build/qnx-x86_64/</code> にビルドします。doctor コマンドは、これらのパスに加えて、SDK と QEMU が利用可能かどうかをチェックします。</p>
+        <aside class="callout"><strong>KVM の利用</strong><p><code>/dev/kvm</code> は存在するもののユーザーにアクセス権がない場合は、お使いのディストリビューションの手順に従って KVM グループを設定し、ログインし直してください。Blackout は CPU エミュレーションでも起動できます。ホストで複数のゲストを同時に動かすのが難しい場合は、<code>-j 1</code> を使用してください。</p></aside>
+      </section>
+
+      <section id="first-run" aria-labelledby="first-run-title" class="doc-section">
+        <h2 id="first-run-title">最初のシナリオを実行する</h2>
+        <p>ゲートウェイの例では、ネットワーク設定ファイルと認証情報ファイルをまとめて変更します。再起動後、両方のファイルの設定バージョンが一致していなければなりません。バグ版のビルドは各ファイルを個別に更新するため、復元されたバージョンが食い違いうる期間が生じます。</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout run demos/config/update-buggy.yml --confirm --out runs/guide-config-buggy
+./bin/blackout run demos/config/update-fixed.yml --out runs/guide-config-fixed
+./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>これらは別々のコマンドとして実行してください。バグ版の実行は違反したルールを検出するため、<code>1</code> を返します。修正版の実行は <code>0</code> を返すはずです。<code>runs/guide-config-buggy/report.html</code>、または <strong>Report</strong> の横に表示されたパスを開いてください。</p>
+        <div class="code-block output" data-language="修正版の実行 · 記録された出力（抜粋）"><pre><code>Blackout  gateway-config-update-fixed
+  No findings. All applicable checks passed on the states modeled for this trace.
+  5 calls, 2 distinct disk states, 1 acknowledgment</code></pre></div>
+        <p><code>--out</code> を省略すると、最初の実行結果は <code>runs/&lt;scenario-name&gt;/</code> に保存され、繰り返し実行した場合は新しいディレクトリが使われます。<code>--out</code> に渡すパスは、空のディレクトリか、まだ存在しないパスでなければなりません。この手順を繰り返す場合は、新しいパスを使用してください。</p>
+      </section>
+
+      <section id="scenarios" aria-labelledby="scenarios-title" class="doc-section">
+        <p class="eyebrow">Blackout を使う</p>
+        <h2 id="scenarios-title">シナリオを書く</h2>
+        <p>繰り返し実行できる操作を選びます。ゲストには、アプリケーションの QNX 実行ファイル、データの初期投入方法、記録する操作、復元された状態を検証するコマンドを渡します。</p>
+        <div class="code-block" data-language="demos/config/update-buggy.yml"><pre><code>name: gateway-config-update
+disk_size: 64M
+mount: /cfg
+files:
+  cfgupd: ../../build/qnx-x86_64/cfgupd-buggy
+  cfgcheck: ../../build/qnx-x86_64/cfgcheck
+setup: cfgupd init
+workload: cfgupd apply 2
+recover: cfgupd recover
+acks:
+  applied: 'CONFIG APPLIED'
+rules:
+  - name: network and credentials are the same version
+    check: cfgcheck consistent
+  - name: an acknowledged configuration survives
+    after_ack: applied
+    check: cfgcheck version-at-least 2</code></pre></div>
+        <p>これらの相対パスを使うには、このスニペットを <code>demos/config/</code> の下に置いてください。独自のアプリケーションでは、コマンドを置き換え、マウント先をそのデータディレクトリに変更します。Blackout は <code>files</code> をゲストにコピーし、そのディレクトリを <code>PATH</code> に追加します。左辺はゲスト上のファイル名です。右辺は、シナリオファイルのディレクトリを基準に解決されます。</p>
+        <h3 id="scenario-fields">シナリオのフィールド</h3>
+        <div class="table-wrap"><table><thead><tr><th scope="col">フィールド</th><th scope="col">用途</th></tr></thead><tbody>
+          <tr><th scope="row"><code>name</code></th><td>必須。実行と、その既定の出力ディレクトリを識別します。</td></tr>
+          <tr><th scope="row"><code>workload</code></th><td>必須。インターポーザの下で実行される、ゲストのシェルコマンドです。</td></tr>
+          <tr><th scope="row"><code>rules</code></th><td>必須。チェックのリストです。各チェックは、一意の <code>name</code> と <code>check</code> コマンドを持ちます。<code>after_ack</code> は省略可能です。</td></tr>
+          <tr><th scope="row"><code>mount</code> / <code>disk_size</code></th><td>ゲストのマウントポイントとディスクサイズです。既定値は <code>/blackout</code> と <code>64M</code> です。マウントポイントは絶対パスで指定します。最小サイズは <code>8M</code> です。</td></tr>
+          <tr><th scope="row"><code>files</code></th><td>ゲスト上のファイル名を、ローカルの実行ファイルやフィクスチャに対応付けます。実行前に、これらをビルドまたは準備しておいてください。</td></tr>
+          <tr><th scope="row"><code>setup</code> / <code>recover</code></th><td><code>setup</code> は記録の前に、フォーマット直後のディスクへ初期データを投入します。<code>recover</code> は、復元された各ディスクの起動時に、チェックより前に実行されます。</td></tr>
+          <tr><th scope="row"><code>acks</code></th><td>ワークロードの出力と照合する、名前付きの Python 正規表現です。ルールは <code>after_ack</code> を通じてその名前を参照できます。</td></tr>
+          <tr><th scope="row"><code>timeout</code></th><td>リカバリと各チェックに許容する秒数です。既定値は <code>60</code> です。<code>1</code> から <code>3600</code> までの値を指定できます。</td></tr>
+          <tr><th scope="row"><code>retry</code> / <code>retry_rules</code> / <code>retry_statuses</code></th><td>省略可能。リクエストを再発行し、二回目の起動後にチェックを行います。既定では、リトライコマンドは <code>0</code> で終了する必要があります。</td></tr>
+        </tbody></table></div>
+        <p>Blackout のシナリオ読み込み処理は、YAML のサブセットに対応しています。例に示すように、単純なスカラー、インデントによるマッピング、ブロック形式のリストを使用してください。長いシェル処理が必要な場合は、スクリプトを <code>files</code> に置き、シナリオから呼び出してください。</p>
+      </section>
+
+      <section id="rules" aria-labelledby="rules-title" class="doc-section">
+        <h2 id="rules-title">失敗の内容がわかるチェックを書く</h2>
+        <p>チェックは、復元された QNX ゲスト上で実行されます。ルールが成り立つ場合は <code>0</code>、成り立たない場合は <code>1</code> で終了します。期待した値と実際に観測した値を含む説明を出力してください。ゲートウェイのチェッカーは、二つのバージョンが一致しない場合にこのパターンを使います。</p>
+        <div class="code-block" data-language="C · cfgcheck.c からの抜粋"><pre><code>if (net != cred) {
+    printf("FAIL: network.conf is version %d but credentials.conf is version %d\n",
+           net, cred);
+    return 1;
+}</code></pre></div>
+        <p>チェッカーは、ワークロードと同じ QNX ターゲット向けにコンパイルします。以下のコマンドは、リポジトリにあるゲートウェイのチェッカー全体をビルドします。Makefile でも、<code>make</code> の一部としてビルドされます。</p>
+        <div class="code-block" data-language="Shell"><pre><code>qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 \
+  -o build/qnx-x86_64/cfgcheck demos/config/cfgcheck.c</code></pre></div>
+        <h3 id="acknowledgments">アプリケーションが約束した内容をチェックする</h3>
+        <p>「両方のファイルが同じバージョンである」といった不変条件には、通常のルールを使います。「クライアントが成功を確認したら、新しいバージョンは失われない」といった約束には、<code>after_ack</code> を使います。確認応答（acknowledgment）は、クライアントがそれを受け取る時点でワークロードの出力に現れるようにしてください。必要な確認応答が出力されないと、エビデンスが不完全になります。</p>
+        <p>一連の操作を扱う場合は、キャプチャグループに <code>id</code> という名前を付けます。Blackout は、観測された ID ごとにルールを一度ずつ適用し、その ID を <code>BLACKOUT_ACK_ID</code> としてチェックに渡します。ある ID に対する最初の確認応答によって、その ID の義務が確定します。</p>
+        <div class="code-block" data-language="YAML · テレメトリのルール（抜粋）"><pre><code>acks:
+  accepted: '(?m)^ACCEPTED id=(?P&lt;id&gt;[0-9]+) '
+rules:
+  - name: accepted reading survives exactly once
+    after_ack: accepted
+    check: tqcheck has "$BLACKOUT_ACK_ID"</code></pre></div>
+        <p>テレメトリのチェッカーは、アップローダーと同じ方法でキューを読み取ります。その ID が参照可能なキュー内に存在すること、そしてキュー内のシーケンスに重複や欠番がないことを検証します。キュー、台帳、ログ取り込みにおける確認応答には、この方法を使ってください。</p>
+      </section>
+
+      <section id="reports" aria-labelledby="reports-title" class="doc-section">
+        <h2 id="reports-title">レポートを読む・共有する</h2>
+        <p>まず、失敗したルールとそのチェック出力を確認します。同じチェックが異なる電源断の区間で失敗すると、一つの問題が複数の検出事項（finding）として現れることがあります。タイムラインで検出事項を開くと、復元された状態、その状態に至りうる呼び出し、実電源断（live cut）によるエビデンスを確認できます。呼び出し <code>0</code> は、ワークロード実行前のディスクを表します。</p>
+        <figure class="report-preview">
+          <a href="reports/meter-buggy.html"><img src="assets/report.png" width="1180" height="1560" loading="lazy" alt="失敗したルールがタイムライン上で強調表示され、その下に復元された状態が表示されている Blackout の HTML レポート"></a>
+          <figcaption><span>プリペイドメーターのレポートのタイムライン</span><a href="reports/meter-buggy.html">レポートを見る <span aria-hidden="true">↗</span></a></figcaption>
+        </figure>
+        <div class="table-wrap"><table><thead><tr><th scope="col">成果物</th><th scope="col">用途</th></tr></thead><tbody>
+          <tr><th scope="row"><code>report.html</code></th><td>ブラウザで開くか、単体の HTML ファイルとして共有します。チェック出力、タイムライン、コピー可能なリプレイコマンドが含まれます。</td></tr>
+          <tr><th scope="row"><code>results.json</code></th><td>記録された呼び出し、確認応答イベント、ルールの判定結果、実電源断のエビデンスを、スクリプトから読み取ります。</td></tr>
+          <tr><th scope="row"><code>junit.xml</code></th><td>ルールの結果を、CI のテストビューアで公開します。</td></tr>
+          <tr><th scope="row">保存された実行ディレクトリ</th><td>リプレイ用に保管しておきます。再構築されたディスク、保存されたアプリケーションファイル、リカバリログが含まれます。これをリプレイするチームメンバーには、各自の QNX 環境が必要です。</td></tr>
+        </tbody></table></div>
+        <p>実行結果を共有する前に、ログとデータを確認してください。保存された結果から三つのレポートをホスト上で再生成するには、<code>./bin/blackout report runs/guide-config-buggy</code> を使用します。公開されているサンプルのリプレイコマンドを実行するには、まず対応するシナリオをローカルで実行し、保存済みのディスクを作成してください。</p>
+      </section>
+
+      <section id="power-cuts" aria-labelledby="power-cuts-title" class="doc-section">
+        <h2 id="power-cuts-title">検出事項を確認し、ディスクをリプレイする</h2>
+        <p>通常の実行では、候補となるディスクを再構築します。実電源断では、スナップショットを強制せずにワークロードを再実行し、選択した境界で QEMU を強制終了します。検出事項が、先行する定期スナップショットと後続の確認応答に依存する場合、<code>--confirm</code> は、先行する呼び出しで Power-Safe がコミットするのを待ってからワークロードを再開し、確認応答の後で電源を断つことができます。</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout confirm runs/guide-config-buggy
+./bin/blackout cut runs/guide-config-buggy --after 7
+./bin/blackout replay runs/guide-config-buggy 7 -c 'cfgcheck consistent'</code></pre></div>
+        <p>同梱のゲートウェイシナリオでは、呼び出し <code>7</code> が、バージョンの混在による失敗に関係する sync です。独自のシナリオでは、レポートから呼び出し番号を確認してください。</p>
+        <h3 id="staged-snapshot">スナップショットを待ってから、後の時点で電源を断つ</h3>
+        <p>バグ版のアプリケーションアップデーターは、再起動後に空の <code>app.bin</code> が残るインストールに対して確認応答を返すことがあります。このシナリオでは、ワークロードが呼び出し <code>7</code> の後で一時停止している間に、Power-Safe が空のファイルをコミットします。ワークロードは再開して呼び出し <code>11</code> の後で更新の確認応答を返し、その後 Blackout が QEMU を強制終了します。ランチャーは 3000 バイトを想定しています。</p>
+        <div class="code-block" data-language="Shell · アプリ更新プログラム"><pre><code>./bin/blackout run demos/appupdate/install-buggy.yml --confirm --out runs/guide-appupdate
+./bin/blackout cut runs/guide-appupdate --after 11 --snapshot-after 7</code></pre></div>
+        <p>最初のコマンドは、バグを検出すると <code>1</code> で終了します。二つのコマンドは別々に実行してください。手動で電源を断つ場合、<code>--snapshot-after S</code> は、それより前の呼び出し <code>S</code> で待機します（ただし <code>1 ≤ S &lt; K</code>）。電源断の境界そのものでの定期スナップショットを許可するには、<code>--wait</code> を使用します。タイミングのオプションは、電源断ごとに一つだけ選んでください。</p>
+        <h3 id="replay">保存された状態をリプレイする</h3>
+        <p><code>replay RUN STATE</code> を使うと、シナリオのリカバリが実行される前の保存済みディスクのコピー上で、対話型の QNX シェルを利用できます。<code>-c</code> を使うと、そのディスク上でコマンドを実行してから、ホストのシェルに戻ります。</p>
+        <aside class="callout"><strong>再実行が異なる経路をたどる場合</strong><p>確認応答に関する検出事項が確認済みとなるのは、期待した確認応答が実電源断より前に発生し、かつその結果が再構築による結果と一致する場合だけです。レポートに異なる確認応答や一致しない結果が示されている場合は、レポート内の実電源断時の出力を確認してください。</p></aside>
+      </section>
+
+      <section id="recovery" aria-labelledby="recovery-title" class="doc-section">
+        <h2 id="recovery-title">リトライと中断されたリカバリをテストする</h2>
+        <h3 id="retry">再起動後にリクエストをリトライする</h3>
+        <p>リクエストの再発行が安全かどうかをチェックするには、<code>retry</code> と <code>retry_rules</code> を使います。Blackout はリカバリを実行し、リトライを発行したうえで、再度コールドブートして何が永続化されたかをチェックします。適用済みのリクエストに対してアプリケーションが別のステータスを返す場合は、許容する終了コードを設定してください。操作 ID をキャプチャしている場合は、<code>retry_rules</code> を明示的に指定してください。</p>
+        <div class="code-block" data-language="YAML · 修正版メーター（抜粋）"><pre><code>retry: meterd recharge --token 4417-0092-5530 --amount 50000
+retry_statuses:
+  - 0
+  - 1
+retry_rules:
+  - name: retry leaves balance matching used tokens
+    check: meterctl verify
+  - name: retry leaves exactly one credit after reboot
+    check: meterctl credited-once 60000 4417-0092-5530</code></pre></div>
+        <p>修正版のメーターは、同一のリトライに対して、チャージを再度適用せずに成功を返します。二つのチェックは、台帳に矛盾がなく、チャージがちょうど一回分だけ含まれていることを検証します。チャージが重複していても、最低残高のチェックは満たされてしまうことがあります。<a href="reports/meter-compare.html">保存されたメーターの実行結果を比較する</a></p>
+        <h3 id="second-cut">リカバリ中に電源を断つ</h3>
+        <p>まず、再構築されたワークロードのディスク上で、リカバリの呼び出しを一覧表示します。次に、その中から二回目の電源断を行うリカバリ呼び出しを一つ選びます。Blackout は中断されたディスクを保存し、別の QNX ゲストを起動して、元のワークロードの電源断から生じる義務をチェックします。</p>
+        <div class="code-block" data-language="Shell · 修正版テレメトリの例"><pre><code>./bin/blackout run demos/tqueue/accept-fixed.yml --out runs/guide-telemetry
+./bin/blackout recovery-cut runs/guide-telemetry 2
+./bin/blackout recovery-cut runs/guide-telemetry 2 --after 1 --wait</code></pre></div>
+        <p>最初の数値は、呼び出し <code>2</code> の後のワークロードディスクを選択します。<code>--after 1</code> は、そのディスク上の最初の<em>リカバリ</em>呼び出しを選択します。後のワークロード電源断でも同じディスクに到達しうる場合は、<code>--workload-cut T</code> を渡して、<code>T</code> までに行われた約束を含めます。結果は、Blackout が表示する試行 ID を使ってリプレイします。</p>
+      </section>
+
+      <section id="ci" aria-labelledby="ci-title" class="doc-section">
+        <h2 id="ci-title">CI でビルドを比較する</h2>
+        <p>ベースラインと候補には、別々の出力ディレクトリを使用します。シナリオの契約（contract）は同じものを使い、操作 ID は安定させてください。ゲートは実行間でルールと操作の同一性を比較するため、呼び出し番号が変わっただけではゲートの結果は変わりません。</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed
+./bin/blackout gate runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>ゲートは、タイムアウトと入力のフィンガープリントをチェックし、リカバリ試行を比較し、引き続き存在する検出事項については実電源断による確認が行われていることを求めます。チェッカーは、変更対象のアプリケーションとは分けておいてください。保存されたエビデンスは、共有する前にすべて、機密情報が含まれていないか確認してください。</p>
+        <p>検出事項が一件でもあればジョブを失敗させるには、<code>run</code> を使います。ベースラインに既に存在する検出事項は許容し、新しい検出事項、契約の変更、エビデンスの減少があった場合に失敗させるには、<code>gate</code> を使います。<code>report.html</code> と <code>junit.xml</code> は、ジョブの成果物として保存してください。QNX Everywhere の環境では、ローカルマシンでゲストを起動し、これらの成果物を CI システムに転送してください。</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">終了コード</th><th scope="col"><code>run</code></th><th scope="col"><code>gate</code></th></tr></thead><tbody>
+          <tr><th scope="row"><code>0</code></th><td>完了。検出事項なし。</td><td>新しい検出事項なし。</td></tr>
+          <tr><th scope="row"><code>1</code></th><td>一件以上の検出事項あり。</td><td>リグレッションあり。</td></tr>
+          <tr><th scope="row"><code>2</code></th><td>シナリオ、セットアップ、またはゲストのエラー。</td><td>シナリオの契約の非互換、またはコマンドのエラー。</td></tr>
+          <tr><th scope="row"><code>3</code></th><td>検出事項はないが、エビデンスが不完全。</td><td>エビデンスが不完全、または減少。</td></tr>
+          <tr><th scope="row"><code>130</code></th><td>ユーザーによる中断。</td><td>ユーザーによる中断。</td></tr>
+        </tbody></table></div>
+      </section>
+
+      <section id="examples" aria-labelledby="examples-title" class="doc-section">
+        <p class="eyebrow">リファレンス</p>
+        <h2 id="examples-title">ワークロードの例</h2>
+        <p>まずは、アプリケーションのデータ契約に近いルールを持つシナリオから始めてください。ほとんどのデモにはビルドが対で用意されているため、既知の失敗と修正版を比較できます。</p>
+        <div class="example-grid">
+          <a href="examples/gateway-config.yml"><strong>ゲートウェイの設定</strong><span>両方のファイルが同じバージョンを使っていることを検証します。</span><code>update-buggy.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="examples/telemetry.yml"><strong>オフラインテレメトリ</strong><span>操作 ID をもとに、欠落または重複した計測値を見つけます。</span><code>accept-fixed.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/appupdate"><strong>アプリケーションの更新</strong><span>インストールが中断された後も、完全なバージョンで起動します。</span><code>demos/appupdate/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/diaglog"><strong>診断ログ</strong><span>ログローテーションをまたいだイベントの順序をチェックします。</span><code>demos/diaglog/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/alarm"><strong>アラーム監査</strong><span>保存されたアラームの確認応答に、監査エントリがあることを検証します。</span><code>demos/alarm/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="examples/meter-retry.yml"><strong>プリペイドのチャージ</strong><span>リトライされた支払いが、ちょうど一回だけ適用されることを検証します。</span><code>recharge-fixed.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+        </div>
+        <h3 id="sqlite">組み込みデータベースをテストする</h3>
+        <p>オプションの SQLite 台帳デモでは、異なる永続性の設定のもとで振替処理をテストします。ビルドする前に、SDK の環境を読み込んでください。</p>
+        <div class="code-block" data-language="Shell"><pre><code>./demos/sqlite/fetch.sh
+make sqlite
+./bin/blackout run demos/sqlite/ledger-sync-extra.yml</code></pre></div>
+        <p>ファイル保存、時系列ストレージ、MQTT の永続化、リースファイル、車載ロギングについては、既存プロジェクト向けのテストハーネスを参照してください。固定されたバージョン、ビルド手順、シナリオが含まれています。<a href="https://github.com/miwas1/blackout/tree/main/oss">オープンソースのテストハーネス</a></p>
+      </section>
+
+      <section id="validation" aria-labelledby="validation-title" class="doc-section">
+        <h2 id="validation-title">QNX での検証</h2>
+        <p>以前に行った 330 回の電源断によるスイープでは、各シナリオのリカバリコマンドは 330 回の起動すべてで成功しました。同じ起動のうち 49 回では、アプリケーションのルールによって失敗が明らかになりました。そのうち十件は、確認応答に依存するものでした。これらの制御されたケースには、繰り返しの中断や、意図的に欠陥を持たせたワークロードが含まれます。</p>
+        <p><a href="reports/gateway-buggy.html#cut-pair-8">呼び出し 8 での二つの実電源断を比較する</a> · <a href="reports/gateway-compare.html">ゲートウェイのビルドを比較する</a></p>
+        <p>同梱の 15 シナリオはすべて、QNX 8.0 上で期待どおりの結果になりました。一連の検証を通じて、25 回の実電源断により 38 件中 32 件の検出事項が確認されました。これには、スナップショットを待ってから、後続の確認応答の後で電源を断ったケースも含まれます。呼び出しごとのスイープでは、330 回の電源断すべてで、リカバリとチェックの結果がモデルの許容する範囲に収まりました。</p>
+        <div class="code-block" data-language="Shell"><pre><code>make test
+./scripts/validate.sh demos/appupdate</code></pre></div>
+        <p><code>make test</code> は、Linux ホスト上のテストを実行します。検証スクリプトは、アプリケーションアップデーターの両方のシナリオをローカルの QNX ゲストで実行し、結果を格納したディレクトリを表示します。<code>runs/guide-appupdate</code> の実行（<a href="#staged-snapshot">スナップショット待機の例</a>で作成したもの）をスイープするには、<code>python3 scripts/sweep.py --timer runs/guide-appupdate</code> を使用します。<a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md">検証結果の表と再現手順</a></p>
+        <p>チャレンジスイートでは、リカバリが上限時間内に完了すること、リトライ時の二重チャージ、メーターへのリクエストパラメータが異なる場合、そして書き込み可能な共有メモリマップが検出された場合のエビデンスの不完全さもチェックします。<a href="https://github.com/miwas1/blackout/blob/main/scripts/run-challenges.py">QNX チャレンジスイート</a></p>
+      </section>
+
+      <section id="commands" aria-labelledby="commands-title" class="doc-section">
+        <h2 id="commands-title">コマンドリファレンス</h2>
+        <p>各コマンドは、リポジトリのルートから <code>./bin/blackout …</code> の形式で実行します。<code>RUN</code> は保存された実行ディレクトリ、<code>STATE</code> はワークロードの呼び出し番号または状態 ID、<code>K</code> は呼び出し番号です。</p>
+        <div class="table-wrap command-table"><table><thead><tr><th scope="col">コマンド</th><th scope="col">説明</th></tr></thead><tbody>
+          <tr><th scope="row"><code>doctor [--json]</code></th><td>SDK、コンパイラ、QEMU、KVM、ゲストイメージ、ターゲットバイナリをチェックします。構造化された出力が必要な場合は、<code>--json</code> を追加します。</td></tr>
+          <tr><th scope="row"><code>run SCENARIO [-o DIR] [-j JOBS] [--confirm] [-v]</code></th><td>ワークロードを記録し、チェックします。既定では、四つのリカバリゲストを並列に実行します。<code>--confirm</code> を指定すると、再現可能な検出事項について実電源断も試みます。</td></tr>
+          <tr><th scope="row"><code>confirm RUN [-j JOBS] [-v]</code></th><td>保存された実行の検出事項について、実電源断による確認を試みます。既定では、二つの電源断を同時に実行します。</td></tr>
+          <tr><th scope="row"><code>cut RUN --after K [--wait | --snapshot-after S]</code></th><td>ワークロードの呼び出しの後で電源を断ちます。最初の呼び出しの前で電源を断つには、<code>0</code> を使います。<code>--wait</code> は電源断の境界で待機し、<code>--snapshot-after S</code> はそれより前の呼び出しで待機してから再開します。</td></tr>
+          <tr><th scope="row"><code>replay RUN STATE [-c CMD]</code></th><td>保存されたディスクを起動します。呼び出し番号、状態 ID、またはリカバリ試行 ID を指定できます。シェルを起動するか、<code>CMD</code> を実行します。</td></tr>
+          <tr><th scope="row"><code>recovery-cut RUN STATE [--after K] [--workload-cut T] [--wait]</code></th><td>ワークロード状態に対するリカバリ呼び出しを一覧表示するか、選択したリカバリ呼び出しの後で電源を断ちます。<code>--wait</code> には <code>--after</code> が必要です。</td></tr>
+          <tr><th scope="row"><code>compare BASELINE CANDIDATE [-o FILE]</code></th><td>左右に並べて比較する HTML レポートを生成します。</td></tr>
+          <tr><th scope="row"><code>gate BASELINE CANDIDATE</code></th><td>リグレッションやエビデンスの減少がないかをチェックします。<a href="#ci">終了コードを参照</a>してください。</td></tr>
+          <tr><th scope="row"><code>report RUN [-v]</code></th><td>ゲストを起動せずに、保存されたエビデンスから HTML、JSON、JUnit を更新します。</td></tr>
+          <tr><th scope="row"><code>--help</code> / <code>--version</code></th><td>CLI のヘルプまたはバージョンを表示します。各サブコマンドのオプションは、そのサブコマンドの <code>--help</code> で確認できます。</td></tr>
+        </tbody></table></div>
+        <h3 id="environment">ローカルパスの上書き</h3>
+        <dl class="definitions">
+          <div><dt><code>QNX_BASE</code></dt><dd>ゲストイメージのスクリプトと doctor が使用する、SDK のインストールディレクトリです。既定値は <code>~/qnx800</code> です。</dd></div>
+          <div><dt><code>QNX_TARGET</code></dt><dd><code>mkqnx6fs</code> の場所を特定するために使われる、SDK のターゲットディレクトリです。SDK の環境スクリプトによって設定されます。</dd></div>
+          <div><dt><code>BLACKOUT_GUEST</code></dt><dd><code>base/output/</code> と <code>keys/</code> を含む、代替のゲストディレクトリです。</dd></div>
+          <div><dt><code>BLACKOUT_TARGET_BUILD</code></dt><dd>ビルド済みのヘルパーとインターポーザを置く、代替のディレクトリです。</dd></div>
+        </dl>
+      </section>
+
+      <section id="troubleshooting" aria-labelledby="troubleshooting-title" class="doc-section">
+        <h2 id="troubleshooting-title">トラブルシューティング</h2>
+        <details><summary>doctor が、qcc、ゲストイメージ、またはターゲットバイナリが見つからないと報告する</summary><p>現在のシェルで SDK の環境スクリプトを読み込んでください。<code>./scripts/build-guest.sh</code> でゲストをビルドしてから、ルートで <code>make</code> を実行します。SDK が別の場所にインストールされている場合は、ゲストのビルドと doctor を実行する前に <code>QNX_BASE</code> をエクスポートしてください。</p></details>
+        <details><summary>QEMU のドライバチェックが失敗する</summary><p><code>qemu-system-x86_64 -drive format=help</code> を実行し、<code>blklogwrites</code> が含まれているかを確認します。これを含む QEMU のビルドを使用してください。QEMU がゲストの起動エラーを報告する場合は、実行ディレクトリ内の <code>record/console.out</code> を調べ、<code>-j 1</code> を付けて再試行してください。</p></details>
+        <details><summary>Blackout がシナリオファイルまたはそのバイナリを開けない</summary><p>まずビルドを実行してください。<code>files</code> 内のパスは、YAML ファイルからの相対パスです。再利用した <code>--out</code> のパスにファイルが含まれている場合も失敗します。以前の実行結果を残しておくには、新しいディレクトリを使用してください。</p></details>
+        <details><summary>実行が不完全になる、または確認応答が見つからない</summary><p>レポートに記載された、不完全となった理由を確認してください。キャプチャが空になっていないか、書き込み可能な共有マッピングがないか、解放が観測されないまま保留されている書き込みがないかを確認します。確認応答が見つからない場合は、ワークロードが正常に終了すること、期待するメッセージを出力してフラッシュしていること、そのメッセージが設定した正規表現に一致することを確認してください。スナップショットが見つからない場合や未解析の状態がある場合は、レポートに示された呼び出しまたは状態を手がかりに、該当するトレースやリカバリの出力を探してください。テスト対象のファイルシステム上で書き込み可能な共有メモリマップが検出された場合も、実行は不完全として扱われます。</p></details>
+        <details><summary>リカバリまたはルールのチェックがタイムアウトする</summary><p>レポートに示された状態をリプレイし、その上で同じリカバリまたはチェックを試してください。アプリケーションが実際により長い時間を必要とする場合は、シナリオで <code>timeout</code> を設定します。実際の再起動中にチェックがハングする場合は、そのハングを、調査すべきリカバリ動作の一部として扱ってください。</p></details>
+        <details><summary>ゲートが、二つの実行に互換性がないと報告する</summary><p>ワークロード、ターゲット、マウントポイント、ディスクサイズ、確認応答のパターン、ルールのコマンド、リトライの契約を比較してください。これらは実行間で一致させ、安定したリクエスト ID を使用します。アプリケーションのバイナリは、ベースラインと候補で異なっていても構いません。</p></details>
+        <details><summary>共有されたレポートは開けるが、リプレイでディスクが見つからない</summary><p>保存された実行ディレクトリ全体をコピーし、QNX ゲストをローカルにインストールしてください。ディレクトリを移動した場合は、リプレイコマンド内の実行パスを更新します。移動したディレクトリに対して <code>blackout report</code> を実行すると、リンクとリプレイコマンドが更新されます。</p></details>
+      </section>
+
+      <section id="model" aria-labelledby="model-title" class="doc-section">
+        <h2 id="model-title">Blackout の仕組み</h2>
+        <p>QNX の Power-Safe ファイルシステムは、電源断の後、安定したスナップショットの状態に戻ります。sync によって更新の一部だけが永続化されることがあり、また、アプリケーションがまとめて行うつもりだった書き込みの間に、定期スナップショットが入ることもあります。記録中、Blackout のインターポーザはファイルを変更する呼び出しを記録してスナップショットを強制し、QEMU はブロック書き込みをログに記録します。ホストは、異なる候補ディスクをそれぞれ再構築し、新しい QNX ゲスト上でリカバリとチェックを実行します。</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">検出事項</th><th scope="col">意味</th></tr></thead><tbody>
+          <tr><th scope="row">自身の sync によるギャップ（Own-sync gap）</th><td>アプリケーション自身の sync によって、ルールに違反する状態が永続化される可能性があります。</td></tr>
+          <tr><th scope="row">確認応答済みだが未永続化（Acknowledged but not durable）</th><td>約束を満たす状態が確実に残ることが保証される前に、アプリケーションが成功を報告しました。</td></tr>
+          <tr><th scope="row">タイマーによるギャップ（Timer gap）</th><td>ファイルシステムの定期スナップショットによって、ルールに違反する途中の状態が永続化される可能性があります。</td></tr>
+          <tr><th scope="row">リトライ失敗（Retry failed）</th><td>リトライが想定外のステータスを返したか、次の起動後にディスクがリトライのルールを満たしませんでした。</td></tr>
+        </tbody></table></div>
+        <p>対象範囲は、一つの Power-Safe データファイルシステム上で、書き込み元（writer）が常に一つだけの状態で記録されたワークロードです。Blackout は、動的リンクされたプログラムで対応済みの libc 操作をトレースし、QNX のスナップショットの保留を考慮します。メモリマップによる書き込み、静的リンクされた書き込み元、並行する複数の書き込み元、ディスクフル、書き込みエラーは、モデルの対象外です。リカバリ試行で検証されるのは、選択した二回目の電源断です。</p>
+        <p>Blackout は、アプリケーションレベルのチェックという点で ALICE と、ブロック単位のリプレイという点で CrashMonkey と共通しています。QNX 向けには、Power-Safe を使って実際のゲスト上で各候補スナップショットを作成し、QEMU の書き込みログからそれらのスナップショットを再構築し、得られたモデルを実電源断と照合します。<a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md#prior-art-and-what-is-specific-to-qnx">先行研究と QNX のモデル</a></p>
+        <div class="related">
+          <a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md"><strong>設計とモデル</strong><span>スナップショットの再構築、記録されたトレース、電源断の境界。</span></a>
+          <a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md"><strong>QNX での検証</strong><span>期待結果が既知のシナリオ、実電源断、再現コマンド。</span></a>
+        </div>
+      </section>
+
+      <section id="release-notes" aria-labelledby="release-notes-title" class="doc-section">
+        <h2 id="release-notes-title">リリースノート</h2>
+        <p>リリースノートは英語で公開しています。</p>
+        <!-- release-notes -->
+        <p><a href="https://github.com/miwas1/blackout/blob/main/CHANGELOG.md">GitHub で変更履歴を見る</a></p>
+      </section>
+
+      <section id="report-an-issue" aria-labelledby="report-an-issue-title" class="doc-section">
+        <h2 id="report-an-issue-title">問題を報告する</h2>
+        <p>バグを報告したり機能を要望したりする前に、既存の報告がないか検索してください。バグの場合は、Blackout のバージョンまたはコミット、ホストと QNX の環境、期待した結果と実際の結果を記載してください。小さな合成シナリオと、機密情報を取り除いたチェック出力があると、メンテナーが動作を再現しやすくなります。</p>
+        <div class="related">
+          <a href="https://github.com/miwas1/blackout/issues"><strong>GitHub の Issue を見る</strong><span>報告を検索し、Issue を購読して更新を受け取ります。</span></a>
+          <a href="https://github.com/miwas1/blackout/issues/new/choose"><strong>Issue を作成する</strong><span>バグを報告するか、機能を要望します。</span></a>
+        </div>
+      </section>
+      <footer class="page-footer"><span>Blackout · Apache-2.0</span><a href="#overview">ページの先頭へ ↑</a></footer>
+    </main>
+
+    <aside class="page-outline">
+      <nav aria-label="このページの内容">
+        <p class="nav-label">このページの内容</p>
+        <a href="#setup">QNX と QEMU をセットアップする</a>
+        <a href="#first-run">ゲートウェイの例を実行する</a>
+        <a href="#scenarios">独自のシナリオを作成する</a>
+        <a href="#power-cuts">失敗をリプレイする</a>
+        <a href="#ci">CI のゲートで変更をチェックする</a>
+      </nav>
+      <div class="target-note"><span class="target-dot"></span><div><strong>テスト済みのターゲット</strong><small>QNX 8.0 · x86_64（QEMU 上）</small></div></div>
+    </aside>
+  </div>
+
+  <dialog class="search-dialog" id="search-dialog" aria-labelledby="search-title">
+    <div class="search-heading"><h2 id="search-title">ドキュメントを検索</h2><form method="dialog"><button type="submit" aria-label="検索を閉じる">Esc</button></form></div>
+    <label class="sr-only" for="search-field">ガイドのセクションとコマンドを検索</label>
+    <input type="search" id="search-field" placeholder="replay、timeout、after_ack などで検索" autocomplete="off">
+    <p id="search-status" aria-live="polite"></p>
+    <ul class="search-results" id="search-results"></ul>
+  </dialog>
+  <div class="sr-only" id="copy-status" role="status"></div>
+</body>
+</html>

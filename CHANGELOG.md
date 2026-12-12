@@ -53,6 +53,10 @@ Python 3.9 or later.
 - A harness for open-source projects at pinned commits. [What was reported](oss/RESULTS.md)
 - A codelab on a two-file configuration update. [Codelab](docs/CODELAB.md)
 
+### Documentation
+
+- The [online guide](https://blackout-docs.amplify.app/) is available in English, French, German and Japanese. A first visit opens the guide in the browser's language, and a language picked from the switcher is remembered.
+
 ### Known limits
 
 Coverage applies to the recorded workload, one Power-Safe data filesystem and one writer at

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Découvrez comment installer Blackout, tester la reprise après une coupure de courant sur QNX 8.0, rejouer les défaillances et détecter les régressions de durabilité en CI.">
+  <meta name="theme-color" content="#fcfaf6">
+  <title>Documentation Blackout | Tests de coupure de courant pour QNX</title>
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+  <!-- alternates -->
+  <script src="lang.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Aller à la documentation</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#overview" class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Blackout<span class="brand-docs">Docs</span></span></a>
+      <button class="search-trigger" type="button" id="open-search" hidden><span class="search-icon" aria-hidden="true"></span><span>Rechercher</span><kbd>/</kbd></button>
+      <div class="header-links">
+        <!-- language-switch -->
+        <a href="https://github.com/miwas1/blackout">GitHub <span aria-hidden="true">↗</span></a>
+        <button class="menu-trigger" type="button" aria-expanded="false" aria-controls="guide-nav" hidden>Menu</button>
+      </div>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" id="guide-nav">
+      <nav aria-label="Guide">
+        <p class="nav-label">Premiers pas</p>
+        <a href="#overview" aria-current="location">Présentation</a>
+        <a href="#setup">Installer et compiler</a>
+        <a href="#first-run">Lancer votre premier scénario</a>
+        <p class="nav-label">Utiliser Blackout</p>
+        <a href="#scenarios">Écrire un scénario</a>
+        <a href="#rules">Écrire des vérifications</a>
+        <a href="#reports">Lire et partager les rapports</a>
+        <a href="#power-cuts">Confirmer et rejouer</a>
+        <a href="#recovery">Tester les relances et la reprise</a>
+        <a href="#ci">Comparer des builds en CI</a>
+        <p class="nav-label">Référence</p>
+        <a href="#examples">Exemples de charges de travail</a>
+        <a href="#validation">Validation sur QNX</a>
+        <a href="#commands">Référence des commandes</a>
+        <a href="#troubleshooting">Dépannage</a>
+        <a href="#model">Fonctionnement de Blackout</a>
+        <a href="#release-notes">Notes de version</a>
+        <a href="#report-an-issue">Signaler un problème</a>
+      </nav>
+      <a class="sidebar-report" href="reports/meter-buggy.html">Ouvrir un exemple de rapport <span aria-hidden="true">↗</span></a>
+    </aside>
+    <main id="content" tabindex="-1">
+      <section id="overview" aria-labelledby="overview-title" class="hero doc-section">
+        <p class="eyebrow">DOCUMENTATION <span></span> PRÉSENTATION</p>
+        <h1 id="overview-title">Tests de coupure de courant<br class="hero-break"> pour applications QNX<span>.</span></h1>
+        <p class="hero-lead">Découvrez ce que votre application récupère après une coupure de courant soudaine. Enregistrez une charge de travail (workload), vérifiez ce qui survit au redémarrage et rejouez le disque exact qui a enfreint une règle.</p>
+        <div class="hero-actions">
+          <a class="primary" href="#setup">Commencer <span aria-hidden="true">↓</span></a>
+          <a class="secondary" href="reports/meter-compare.html">Voir un exemple de comparaison <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="flow" aria-label="Déroulement d’une exécution Blackout">
+          <div><span class="flow-symbol record-symbol" aria-hidden="true"></span><strong>Enregistrer</strong><small>Exécutez votre charge de travail sur QNX.</small></div>
+          <div><span class="flow-symbol rebuild-symbol" aria-hidden="true"></span><strong>Reconstruire</strong><small>Lancez la reprise sur chaque disque candidat.</small></div>
+          <div><span class="flow-symbol replay-symbol" aria-hidden="true"></span><strong>Vérifier</strong><small>Contrôlez vos règles et rejouez les défaillances.</small></div>
+        </div>
+        <p class="hero-note">Blackout s’exécute sur votre machine de développement Linux ou sur un exécuteur CI local. Son programme auxiliaire (helper) tourne dans un invité QNX (guest) temporaire. C’est le code de reprise après incident (recovery) de votre application qui assure la réparation.</p>
+      </section>
+
+      <section id="setup" aria-labelledby="setup-title" class="doc-section">
+        <p class="eyebrow">PREMIERS PAS</p>
+        <h2 id="setup-title">Installer et compiler</h2>
+        <p>Clonez le dépôt pour utiliser la CLI. Construisez l’image de l’invité et les binaires cibles avec votre propre SDK QNX. Lancez les commandes hôte depuis la racine du dépôt.</p>
+        <div class="facts">
+          <div><span>Hôte</span><strong>Linux, Python 3.9+, Make</strong></div>
+          <div><span>Invité</span><strong>QNX SDP 8.0 · x86_64</strong></div>
+          <div><span>Chaîne d’outils</span><strong>qcc 12.2.0 · QEMU</strong></div>
+        </div>
+        <h3 id="host-tools">Installer les outils hôte et le SDK</h3>
+        <p>Sous Debian ou Ubuntu, installez les outils hôte ci-dessous. QEMU doit prendre en charge le pilote <code>blklogwrites</code>. Lorsqu’il est disponible, KVM accélère le démarrage des invités.</p>
+        <div class="code-block" data-language="Shell"><pre><code>sudo apt-get update
+sudo apt-get install -y git python3 make openssh-client qemu-system-x86 qemu-utils
+git clone https://github.com/miwas1/blackout.git
+cd blackout</code></pre></div>
+        <p>Installez QNX SDP 8.0 avec QNX Software Center. Si le SDK se trouve dans <code>~/qnx800</code>, lancez les commandes ci-dessous. S’il est ailleurs, définissez d’abord <code>QNX_BASE</code>. [<a href="https://qnx.software/en/developers/get-started/qnx-everywhere">QNX Everywhere</a>]</p>
+        <div class="code-block" data-language="Shell"><pre><code>source "${QNX_BASE:-$HOME/qnx800}/qnxsdp-env.sh"
+./scripts/build-guest.sh
+make
+./bin/blackout doctor</code></pre></div>
+        <p>La construction de l’invité appelle <code>mkqnximage</code> et crée une clé SSH locale dans <code>guest/</code>. Le Makefile utilise <code>qcc -Vgcc_ntox86_64</code> pour compiler le programme auxiliaire, l’interposeur et les démos dans <code>build/qnx-x86_64/</code>. La commande doctor vérifie ces chemins ainsi que la disponibilité du SDK et de QEMU.</p>
+        <aside class="callout"><strong>Utiliser KVM</strong><p>Si <code>/dev/kvm</code> existe mais que votre utilisateur n’y a pas accès, suivez la procédure de votre distribution pour le groupe KVM, puis reconnectez-vous. Blackout peut aussi démarrer en émulation CPU. Utilisez <code>-j 1</code> si votre hôte peine à exécuter plusieurs invités.</p></aside>
+      </section>
+
+      <section id="first-run" aria-labelledby="first-run-title" class="doc-section">
+        <h2 id="first-run-title">Lancer votre premier scénario</h2>
+        <p>L’exemple de passerelle modifie ensemble un fichier réseau et un fichier d’identifiants. Après le redémarrage, les deux fichiers doivent indiquer la même version de configuration. Le build bogué met à jour les fichiers séparément, ce qui ouvre une fenêtre pendant laquelle les versions récupérées peuvent différer.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout run demos/config/update-buggy.yml --confirm --out runs/guide-config-buggy
+./bin/blackout run demos/config/update-fixed.yml --out runs/guide-config-fixed
+./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>Lancez ces commandes séparément. L’exécution boguée renvoie <code>1</code>, car elle trouve des règles enfreintes. L’exécution corrigée doit renvoyer <code>0</code>. Ouvrez <code>runs/guide-config-buggy/report.html</code> ou le chemin affiché à côté de <strong>Report</strong>.</p>
+        <div class="code-block output" data-language="Exécution corrigée · extrait de la sortie enregistrée"><pre><code>Blackout  gateway-config-update-fixed
+  No findings. All applicable checks passed on the states modeled for this trace.
+  5 calls, 2 distinct disk states, 1 acknowledgment</code></pre></div>
+        <p>Sans <code>--out</code>, la première exécution est écrite dans <code>runs/&lt;scenario-name&gt;/</code> et les suivantes utilisent un nouveau répertoire. Un chemin passé à <code>--out</code> doit être vide ou nouveau. Utilisez un nouveau chemin si vous refaites ce parcours.</p>
+      </section>
+
+      <section id="scenarios" aria-labelledby="scenarios-title" class="doc-section">
+        <p class="eyebrow">UTILISER BLACKOUT</p>
+        <h2 id="scenarios-title">Écrire un scénario</h2>
+        <p>Choisissez une opération reproductible. Fournissez à l’invité les exécutables QNX de l’application, un moyen d’initialiser ses données, l’action à enregistrer et des commandes qui vérifient l’état récupéré.</p>
+        <div class="code-block" data-language="demos/config/update-buggy.yml"><pre><code>name: gateway-config-update
+disk_size: 64M
+mount: /cfg
+files:
+  cfgupd: ../../build/qnx-x86_64/cfgupd-buggy
+  cfgcheck: ../../build/qnx-x86_64/cfgcheck
+setup: cfgupd init
+workload: cfgupd apply 2
+recover: cfgupd recover
+acks:
+  applied: 'CONFIG APPLIED'
+rules:
+  - name: network and credentials are the same version
+    check: cfgcheck consistent
+  - name: an acknowledged configuration survives
+    after_ack: applied
+    check: cfgcheck version-at-least 2</code></pre></div>
+        <p>Placez cet extrait dans <code>demos/config/</code> pour utiliser ces chemins relatifs. Pour votre propre application, remplacez les commandes et faites pointer le point de montage vers son répertoire de données. Blackout copie les fichiers listés dans <code>files</code> vers l’invité et ajoute ce répertoire au <code>PATH</code>. La partie gauche est le nom du fichier dans l’invité. La partie droite est résolue à partir du répertoire du fichier de scénario.</p>
+        <h3 id="scenario-fields">Champs du scénario</h3>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Champ</th><th scope="col">Rôle</th></tr></thead><tbody>
+          <tr><th scope="row"><code>name</code></th><td>Obligatoire. Identifie l’exécution et son répertoire de sortie par défaut.</td></tr>
+          <tr><th scope="row"><code>workload</code></th><td>Obligatoire. Commande shell de l’invité, exécutée sous l’interposeur.</td></tr>
+          <tr><th scope="row"><code>rules</code></th><td>Obligatoire. Liste de vérifications. Chacune a un <code>name</code> unique et une commande <code>check</code>. <code>after_ack</code> est facultatif.</td></tr>
+          <tr><th scope="row"><code>mount</code> / <code>disk_size</code></th><td>Point de montage dans l’invité et taille du disque. Valeurs par défaut&nbsp;: <code>/blackout</code> et <code>64M</code>. Le point de montage est un chemin absolu. La taille minimale est <code>8M</code>.</td></tr>
+          <tr><th scope="row"><code>files</code></th><td>Associe des noms de fichiers dans l’invité à des exécutables et à des données de test (fixtures) locaux. Compilez-les ou préparez-les avant l’exécution.</td></tr>
+          <tr><th scope="row"><code>setup</code> / <code>recover</code></th><td><code>setup</code> initialise le disque fraîchement formaté avant l’enregistrement. <code>recover</code> s’exécute au démarrage sur chaque disque récupéré, avant les vérifications.</td></tr>
+          <tr><th scope="row"><code>acks</code></th><td>Expressions régulières Python nommées, appliquées à la sortie de la charge de travail. Une règle peut faire référence à un nom avec <code>after_ack</code>.</td></tr>
+          <tr><th scope="row"><code>timeout</code></th><td>Durée en secondes accordée à la reprise et à chaque vérification. Valeur par défaut&nbsp;: <code>60</code>. Accepte de <code>1</code> à <code>3600</code>.</td></tr>
+          <tr><th scope="row"><code>retry</code> / <code>retry_rules</code> / <code>retry_statuses</code></th><td>Relance (retry) facultative de la requête et vérifications après un second démarrage. Par défaut, la commande de relance doit se terminer avec le code <code>0</code>.</td></tr>
+        </tbody></table></div>
+        <p>L’analyseur ne prend en charge qu’un sous-ensemble de YAML. Utilisez des scalaires simples, des mappings indentés et des listes en bloc, comme dans les exemples. Pour un enchaînement shell plus long, placez un script dans <code>files</code> et appelez-le depuis le scénario.</p>
+      </section>
+
+      <section id="rules" aria-labelledby="rules-title" class="doc-section">
+        <h2 id="rules-title">Écrire des vérifications qui expliquent l’échec</h2>
+        <p>Une vérification s’exécute sur l’invité QNX récupéré. Terminez avec le code <code>0</code> si la règle est respectée et <code>1</code> si elle ne l’est pas. Affichez une explication avec les valeurs attendues et observées. Le vérificateur de la passerelle applique ce modèle lorsque les deux versions divergent.</p>
+        <div class="code-block" data-language="C · extrait de cfgcheck.c"><pre><code>if (net != cred) {
+    printf("FAIL: network.conf is version %d but credentials.conf is version %d\n",
+           net, cred);
+    return 1;
+}</code></pre></div>
+        <p>Compilez le vérificateur pour la même cible QNX que la charge de travail. La commande ci-dessous compile le vérificateur complet de la passerelle depuis le dépôt. Le Makefile le compile aussi lors de <code>make</code>.</p>
+        <div class="code-block" data-language="Shell"><pre><code>qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 \
+  -o build/qnx-x86_64/cfgcheck demos/config/cfgcheck.c</code></pre></div>
+        <h3 id="acknowledgments">Vérifier ce que l’application a promis</h3>
+        <p>Utilisez des règles simples pour des invariants tels que «&nbsp;les deux fichiers ont la même version&nbsp;». Utilisez <code>after_ack</code> pour des promesses telles que «&nbsp;dès que le client voit le succès, la nouvelle version survit&nbsp;». Rendez l’acquittement (acknowledgment) observable dans la sortie de la charge de travail, au moment où le client le verrait. Un acquittement requis manquant laisse des preuves incomplètes.</p>
+        <p>Pour un flux d’opérations, nommez le groupe capturé <code>id</code>. Blackout lie la règle une fois par identifiant distinct observé et le transmet à la vérification dans <code>BLACKOUT_ACK_ID</code>. Le premier acquittement d’un identifiant établit son obligation.</p>
+        <div class="code-block" data-language="YAML · extrait des règles de télémétrie"><pre><code>acks:
+  accepted: '(?m)^ACCEPTED id=(?P&lt;id&gt;[0-9]+) '
+rules:
+  - name: accepted reading survives exactly once
+    after_ack: accepted
+    check: tqcheck has "$BLACKOUT_ACK_ID"</code></pre></div>
+        <p>Le vérificateur de télémétrie lit la file d’attente comme le ferait son programme d’envoi. Il vérifie que l’identifiant figure dans la file visible et que la séquence en file ne comporte ni doublon ni position manquante. Appliquez cette approche aux acquittements dans les files d’attente, les registres et l’ingestion de journaux.</p>
+      </section>
+
+      <section id="reports" aria-labelledby="reports-title" class="doc-section">
+        <h2 id="reports-title">Lire et partager les rapports</h2>
+        <p>Commencez par la règle en échec et la sortie de sa vérification. Un même problème peut apparaître sous forme de plusieurs constats (findings) lorsque la même vérification échoue dans différentes fenêtres de coupure. Ouvrez un constat dans la chronologie pour voir l’état récupéré, les appels qui peuvent y mener et ses preuves de coupure réelle (live cut). L’appel <code>0</code> correspond au disque avant la charge de travail.</p>
+        <figure class="report-preview">
+          <a href="reports/meter-buggy.html"><img src="assets/report.png" width="1180" height="1560" loading="lazy" alt="Rapport HTML Blackout avec une règle en échec mise en évidence dans la chronologie et son état récupéré affiché en dessous"></a>
+          <figcaption><span>Chronologie du rapport du compteur prépayé</span><a href="reports/meter-buggy.html">Explorer le rapport <span aria-hidden="true">↗</span></a></figcaption>
+        </figure>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Artefact</th><th scope="col">Utilisation</th></tr></thead><tbody>
+          <tr><th scope="row"><code>report.html</code></th><td>Ouvrez-le dans un navigateur ou partagez-le comme fichier HTML autonome. Il contient la sortie des vérifications, la chronologie et des commandes de rejeu (replay) prêtes à copier.</td></tr>
+          <tr><th scope="row"><code>results.json</code></th><td>Lisez depuis des scripts les appels enregistrés, les événements d’acquittement, les verdicts des règles et les preuves de coupure réelle.</td></tr>
+          <tr><th scope="row"><code>junit.xml</code></th><td>Publiez les résultats des règles dans un visualiseur de tests CI.</td></tr>
+          <tr><th scope="row">Répertoire d’exécution enregistré</th><td>Conservez-le pour le rejeu. Il contient les disques reconstruits, les fichiers d’application enregistrés et les journaux de reprise. Le coéquipier qui le rejoue a besoin de sa propre installation QNX.</td></tr>
+        </tbody></table></div>
+        <p>Relisez les journaux et les données avant de partager une exécution. Pour régénérer les trois rapports sur l’hôte à partir des résultats enregistrés, utilisez <code>./bin/blackout report runs/guide-config-buggy</code>. Pour lancer les commandes de rejeu d’un exemple hébergé, exécutez d’abord le scénario correspondant en local afin de créer les disques enregistrés.</p>
+      </section>
+
+      <section id="power-cuts" aria-labelledby="power-cuts-title" class="doc-section">
+        <h2 id="power-cuts-title">Confirmer un constat et rejouer le disque</h2>
+        <p>L’exécution normale reconstruit des disques candidats. Une coupure réelle réexécute la charge de travail sans instantanés (snapshots) forcés et arrête brutalement QEMU au point de coupure choisi. Lorsqu’un constat dépend d’un instantané périodique antérieur et d’un acquittement ultérieur, <code>--confirm</code> peut attendre la validation (commit) de Power-Safe à l’appel antérieur, poursuivre la charge de travail, puis couper après l’acquittement.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout confirm runs/guide-config-buggy
+./bin/blackout cut runs/guide-config-buggy --after 7
+./bin/blackout replay runs/guide-config-buggy 7 -c 'cfgcheck consistent'</code></pre></div>
+        <p>Dans le scénario de passerelle fourni, l’appel <code>7</code> est la synchronisation (sync) associée à l’échec dû aux versions mélangées. Dans votre propre scénario, relevez le numéro d’appel dans le rapport.</p>
+        <h3 id="staged-snapshot">Attendre un instantané avant une coupure ultérieure</h3>
+        <p>Le programme de mise à jour bogué peut acquitter une installation qui laisse un <code>app.bin</code> vide après le redémarrage. Dans ce scénario, Power-Safe valide le fichier vide pendant que la charge de travail est en pause après l’appel <code>7</code>. La charge de travail se poursuit et acquitte la mise à jour après l’appel <code>11</code>, puis Blackout arrête brutalement QEMU. Le lanceur attend 3000 octets.</p>
+        <div class="code-block" data-language="Shell · mise à jour d'application"><pre><code>./bin/blackout run demos/appupdate/install-buggy.yml --confirm --out runs/guide-appupdate
+./bin/blackout cut runs/guide-appupdate --after 11 --snapshot-after 7</code></pre></div>
+        <p>La première commande se termine avec le code <code>1</code> lorsqu’elle trouve le bogue. Lancez les deux commandes séparément. Pour une coupure manuelle, <code>--snapshot-after S</code> attend à un appel antérieur <code>S</code>, avec <code>1 ≤ S &lt; K</code>. Utilisez <code>--wait</code> pour autoriser un instantané périodique au point de coupure lui-même. Choisissez une seule option de temporisation par coupure.</p>
+        <h3 id="replay">Rejouer un état enregistré</h3>
+        <p>Utilisez <code>replay RUN STATE</code> pour ouvrir un shell QNX interactif sur une copie du disque enregistré, avant l’exécution de la reprise du scénario. Utilisez <code>-c</code> pour exécuter une commande sur ce disque et revenir au shell de votre hôte.</p>
+        <aside class="callout"><strong>Quand une réexécution suit un autre chemin</strong><p>Un constat d’acquittement n’est confirmé que si l’acquittement attendu survient avant la coupure réelle et que le résultat concorde avec l’issue reconstruite. Consultez la sortie de la coupure réelle dans le rapport si elle mentionne un autre acquittement ou un résultat non concordant.</p></aside>
+      </section>
+
+      <section id="recovery" aria-labelledby="recovery-title" class="doc-section">
+        <h2 id="recovery-title">Tester les relances et la reprise interrompue</h2>
+        <h3 id="retry">Relancer la requête après le redémarrage</h3>
+        <p>Pour vérifier qu’une requête peut être réémise sans risque, utilisez <code>retry</code> et <code>retry_rules</code>. Blackout exécute la reprise, émet la relance, puis redémarre à froid pour vérifier ce qui a persisté. Configurez les codes de sortie acceptés lorsque l’application renvoie un statut distinct pour une requête déjà appliquée. Avec des identifiants d’opération capturés, fournissez des <code>retry_rules</code> explicites.</p>
+        <div class="code-block" data-language="YAML · extrait du compteur corrigé"><pre><code>retry: meterd recharge --token 4417-0092-5530 --amount 50000
+retry_statuses:
+  - 0
+  - 1
+retry_rules:
+  - name: retry leaves balance matching used tokens
+    check: meterctl verify
+  - name: retry leaves exactly one credit after reboot
+    check: meterctl credited-once 60000 4417-0092-5530</code></pre></div>
+        <p>Le compteur corrigé renvoie un succès pour une relance identique sans appliquer le crédit une seconde fois. Les deux vérifications contrôlent que le registre est cohérent et contient exactement un crédit. Un crédit en double peut satisfaire une vérification de solde minimal. <a href="reports/meter-compare.html">Comparer les exécutions enregistrées du compteur</a></p>
+        <h3 id="second-cut">Couper le courant pendant la reprise</h3>
+        <p>Listez d’abord les appels de reprise sur un disque de charge de travail reconstruit. Sélectionnez ensuite l’un de ces appels de reprise pour une seconde coupure. Blackout enregistre le disque interrompu, démarre un autre invité QNX et vérifie les obligations issues de la coupure initiale de la charge de travail.</p>
+        <div class="code-block" data-language="Shell · exemple de télémétrie corrigé"><pre><code>./bin/blackout run demos/tqueue/accept-fixed.yml --out runs/guide-telemetry
+./bin/blackout recovery-cut runs/guide-telemetry 2
+./bin/blackout recovery-cut runs/guide-telemetry 2 --after 1 --wait</code></pre></div>
+        <p>Le premier nombre sélectionne le disque de la charge de travail après l’appel <code>2</code>. <code>--after 1</code> choisit le premier appel de <em>reprise</em> sur ce disque. Lorsqu’une coupure ultérieure de la charge de travail peut aboutir au même disque, passez <code>--workload-cut T</code> pour inclure les promesses faites jusqu’à <code>T</code>. Rejouez le résultat avec l’identifiant d’essai affiché par Blackout.</p>
+      </section>
+
+      <section id="ci" aria-labelledby="ci-title" class="doc-section">
+        <h2 id="ci-title">Comparer des builds en CI</h2>
+        <p>Utilisez des répertoires de sortie distincts pour la référence (baseline) et le candidat. Conservez le même contrat de scénario et des identifiants d’opération stables. La commande gate compare les identités des règles et des opérations d’une exécution à l’autre&nbsp;: un simple changement des numéros d’appel ne modifie donc pas son résultat.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed
+./bin/blackout gate runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>La commande gate vérifie les empreintes du délai d’expiration et des entrées, compare les essais de reprise et exige une couverture par confirmation réelle pour les constats qui persistent. Gardez le vérificateur séparé de l’application qui change. Avant de partager les preuves enregistrées, vérifiez qu’elles ne contiennent aucun secret.</p>
+        <p>Utilisez <code>run</code> pour faire échouer une tâche au moindre constat. Utilisez <code>gate</code> pour tolérer les constats déjà présents dans la référence et échouer sur de nouveaux constats, un contrat modifié ou des preuves réduites. Archivez <code>report.html</code> et <code>junit.xml</code> avec la tâche. Avec l’installation QNX Everywhere, démarrez les invités sur une machine locale et transférez ces artefacts vers le système de CI.</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Code de sortie</th><th scope="col"><code>run</code></th><th scope="col"><code>gate</code></th></tr></thead><tbody>
+          <tr><th scope="row"><code>0</code></th><td>Exécution complète, sans constat.</td><td>Aucun nouveau constat.</td></tr>
+          <tr><th scope="row"><code>1</code></th><td>Un ou plusieurs constats.</td><td>Régression.</td></tr>
+          <tr><th scope="row"><code>2</code></th><td>Erreur de scénario, de préparation ou d’invité.</td><td>Contrat de scénario incompatible ou erreur de commande.</td></tr>
+          <tr><th scope="row"><code>3</code></th><td>Preuves incomplètes, sans constat.</td><td>Preuves incomplètes ou réduites.</td></tr>
+          <tr><th scope="row"><code>130</code></th><td>Interrompu par l’utilisateur.</td><td>Interrompu par l’utilisateur.</td></tr>
+        </tbody></table></div>
+      </section>
+
+      <section id="examples" aria-labelledby="examples-title" class="doc-section">
+        <p class="eyebrow">RÉFÉRENCE</p>
+        <h2 id="examples-title">Exemples de charges de travail</h2>
+        <p>Partez d’un scénario dont la règle ressemble au contrat de données de votre application. La plupart des démos existent en deux builds, pour comparer des défaillances connues avec leur correctif.</p>
+        <div class="example-grid">
+          <a href="examples/gateway-config.yml"><strong>Configuration de passerelle</strong><span>Vérifiez que les deux fichiers utilisent la même version.</span><code>update-buggy.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="examples/telemetry.yml"><strong>Télémétrie hors ligne</strong><span>Repérez les relevés manquants ou en double par identifiant d’opération.</span><code>accept-fixed.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/appupdate"><strong>Mises à jour d’application</strong><span>Démarrez sur une version complète après une installation interrompue.</span><code>demos/appupdate/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/diaglog"><strong>Journalisation de diagnostic</strong><span>Vérifiez l’ordre des événements lors de la rotation des journaux.</span><code>demos/diaglog/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="https://github.com/miwas1/blackout/tree/main/demos/alarm"><strong>Audit des alarmes</strong><span>Vérifiez qu’un acquittement enregistré possède une entrée d’audit.</span><code>demos/alarm/</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+          <a href="examples/meter-retry.yml"><strong>Recharge prépayée</strong><span>Vérifiez qu’un paiement relancé n’est appliqué qu’une seule fois.</span><code>recharge-fixed.yml</code><span class="card-arrow" aria-hidden="true">↗</span></a>
+        </div>
+        <h3 id="sqlite">Tester une base de données embarquée</h3>
+        <p>Le registre SQLite facultatif teste un virement avec différents réglages de durabilité. Chargez l’environnement du SDK avant de le compiler.</p>
+        <div class="code-block" data-language="Shell"><pre><code>./demos/sqlite/fetch.sh
+make sqlite
+./bin/blackout run demos/sqlite/ledger-sync-extra.yml</code></pre></div>
+        <p>Pour l’enregistrement de fichiers, le stockage de séries temporelles, la persistance MQTT, les fichiers de bail et la journalisation automobile, consultez le banc d’essai (test harness) pour projets existants. Il contient des versions figées, des instructions de compilation et des scénarios. <a href="https://github.com/miwas1/blackout/tree/main/oss">Banc d’essai open source</a></p>
+      </section>
+
+      <section id="validation" aria-labelledby="validation-title" class="doc-section">
+        <h2 id="validation-title">Validation sur QNX</h2>
+        <p>Lors d’un balayage antérieur de 330 coupures, la commande de reprise de chaque scénario a réussi sur l’ensemble des 330 démarrages. Les règles applicatives ont révélé des défaillances sur 49 de ces mêmes démarrages. Dix dépendaient d’un acquittement. Ces cas contrôlés comprennent des interruptions répétées et des charges de travail délibérément défectueuses.</p>
+        <p><a href="reports/gateway-buggy.html#cut-pair-8">Comparer deux coupures réelles à l’appel 8</a> · <a href="reports/gateway-compare.html">Comparer les builds de la passerelle</a></p>
+        <p>Les 15 scénarios fournis ont tous donné les résultats attendus sur QNX 8.0. Sur l’ensemble de la campagne, 25 coupures réelles ont confirmé 32 des 38 constats, y compris des coupures qui attendaient un instantané avant un acquittement ultérieur. Un balayage appel par appel a montré que les 330 coupures produisaient toutes des issues de reprise et de vérification admises par le modèle.</p>
+        <div class="code-block" data-language="Shell"><pre><code>make test
+./scripts/validate.sh demos/appupdate</code></pre></div>
+        <p><code>make test</code> lance les tests hôte sous Linux. Le script de validation exécute les deux scénarios de mise à jour d’application sur des invités QNX locaux et affiche le répertoire qui contient les résultats. Pour balayer l’exécution <code>runs/guide-appupdate</code> créée dans l’<a href="#staged-snapshot">exemple d’instantané intermédiaire</a>, utilisez <code>python3 scripts/sweep.py --timer runs/guide-appupdate</code>. <a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md">Tableaux de validation et instructions de reproduction</a></p>
+        <p>La suite de défis vérifie aussi la reprise bornée, le double crédit lors d’une relance, des paramètres de requête différents pour le compteur et les preuves incomplètes lorsque des mappages de mémoire partagée accessibles en écriture sont détectés. <a href="https://github.com/miwas1/blackout/blob/main/scripts/run-challenges.py">Suite de défis QNX</a></p>
+      </section>
+
+      <section id="commands" aria-labelledby="commands-title" class="doc-section">
+        <h2 id="commands-title">Référence des commandes</h2>
+        <p>Lancez chaque commande sous la forme <code>./bin/blackout …</code> depuis la racine du dépôt. <code>RUN</code> est un répertoire d’exécution enregistré, <code>STATE</code> un numéro d’appel de la charge de travail ou un identifiant d’état, et <code>K</code> un numéro d’appel.</p>
+        <div class="table-wrap command-table"><table><thead><tr><th scope="col">Commande</th><th scope="col">Description</th></tr></thead><tbody>
+          <tr><th scope="row"><code>doctor [--json]</code></th><td>Vérifie le SDK, le compilateur, QEMU, KVM, l’image de l’invité et les binaires cibles. Ajoutez <code>--json</code> pour une sortie structurée.</td></tr>
+          <tr><th scope="row"><code>run SCENARIO [-o DIR] [-j JOBS] [--confirm] [-v]</code></th><td>Enregistre la charge de travail et la vérifie. Utilise par défaut quatre invités de reprise en parallèle. <code>--confirm</code> tente aussi des coupures réelles pour les constats reproductibles.</td></tr>
+          <tr><th scope="row"><code>confirm RUN [-j JOBS] [-v]</code></th><td>Tente de confirmer par coupure réelle les constats d’une exécution enregistrée. Par défaut, deux coupures simultanées.</td></tr>
+          <tr><th scope="row"><code>cut RUN --after K [--wait | --snapshot-after S]</code></th><td>Coupe le courant après un appel de la charge de travail. Utilisez <code>0</code> pour couper avant le premier appel. <code>--wait</code> attend au point de coupure&nbsp;; <code>--snapshot-after S</code> attend à un appel antérieur, puis poursuit.</td></tr>
+          <tr><th scope="row"><code>replay RUN STATE [-c CMD]</code></th><td>Démarre un disque enregistré. Accepte un numéro d’appel, un identifiant d’état ou un identifiant d’essai de reprise. Ouvre un shell ou exécute <code>CMD</code>.</td></tr>
+          <tr><th scope="row"><code>recovery-cut RUN STATE [--after K] [--workload-cut T] [--wait]</code></th><td>Liste les appels de reprise d’un état de la charge de travail, ou coupe le courant après l’appel de reprise choisi. <code>--wait</code> nécessite <code>--after</code>.</td></tr>
+          <tr><th scope="row"><code>compare BASELINE CANDIDATE [-o FILE]</code></th><td>Génère un rapport HTML côte à côte.</td></tr>
+          <tr><th scope="row"><code>gate BASELINE CANDIDATE</code></th><td>Détecte les régressions ou les preuves réduites. <a href="#ci">Voir les codes de sortie</a>.</td></tr>
+          <tr><th scope="row"><code>report RUN [-v]</code></th><td>Régénère les rapports HTML, JSON et JUnit à partir des preuves enregistrées, sans démarrer d’invité.</td></tr>
+          <tr><th scope="row"><code>--help</code> / <code>--version</code></th><td>Affiche l’aide de la CLI ou la version. Utilisez <code>--help</code> sur une sous-commande pour voir ses options.</td></tr>
+        </tbody></table></div>
+        <h3 id="environment">Redéfinir les chemins locaux</h3>
+        <dl class="definitions">
+          <div><dt><code>QNX_BASE</code></dt><dd>Répertoire d’installation du SDK, utilisé par le script d’image de l’invité et par doctor. Valeur par défaut&nbsp;: <code>~/qnx800</code>.</dd></div>
+          <div><dt><code>QNX_TARGET</code></dt><dd>Répertoire cible du SDK, utilisé pour trouver <code>mkqnx6fs</code>. Défini par le script d’environnement du SDK.</dd></div>
+          <div><dt><code>BLACKOUT_GUEST</code></dt><dd>Autre répertoire d’invité, contenant <code>base/output/</code> et <code>keys/</code>.</dd></div>
+          <div><dt><code>BLACKOUT_TARGET_BUILD</code></dt><dd>Autre répertoire pour le programme auxiliaire et l’interposeur compilés.</dd></div>
+        </dl>
+      </section>
+
+      <section id="troubleshooting" aria-labelledby="troubleshooting-title" class="doc-section">
+        <h2 id="troubleshooting-title">Dépannage</h2>
+        <details><summary>La commande doctor signale que qcc, l’image de l’invité ou les binaires cibles sont absents</summary><p>Chargez l’environnement du SDK dans votre shell courant. Construisez l’invité avec <code>./scripts/build-guest.sh</code>, puis lancez <code>make</code> depuis la racine. Si le SDK est installé ailleurs, exportez <code>QNX_BASE</code> avant de construire l’invité et de lancer doctor.</p></details>
+        <details><summary>La vérification du pilote QEMU échoue</summary><p>Lancez <code>qemu-system-x86_64 -drive format=help</code> et cherchez <code>blklogwrites</code>. Utilisez un build de QEMU qui l’inclut. Si QEMU signale des erreurs au démarrage de l’invité, examinez <code>record/console.out</code> dans le répertoire d’exécution et réessayez avec <code>-j 1</code>.</p></details>
+        <details><summary>Blackout ne parvient pas à ouvrir un fichier de scénario ou ses binaires</summary><p>Lancez d’abord la compilation. Les chemins de <code>files</code> sont relatifs au fichier YAML. Un chemin <code>--out</code> réutilisé échoue aussi s’il contient des fichiers. Utilisez un nouveau répertoire pour conserver l’exécution précédente.</p></details>
+        <details><summary>L’exécution est incomplète ou un acquittement manque</summary><p>Lisez dans le rapport la raison pour laquelle l’exécution est incomplète. Recherchez une capture vide, des mappages partagés accessibles en écriture et des écritures retenues sans libération observée. Pour un acquittement manquant, vérifiez que la charge de travail se termine avec succès, qu’elle affiche et vide (flush) le message attendu, et que celui-ci correspond à l’expression régulière configurée. Pour un instantané manquant ou un état non analysé, servez-vous de l’appel ou de l’état indiqué dans le rapport pour retrouver la trace ou la sortie de reprise correspondante. Un mappage de mémoire partagée accessible en écriture détecté sur le système de fichiers de test rend aussi l’exécution incomplète.</p></details>
+        <details><summary>Une reprise ou une vérification de règle dépasse le délai</summary><p>Essayez la même reprise ou vérification en rejouant l’état indiqué dans le rapport. Si l’application a réellement besoin de plus de temps, définissez <code>timeout</code> dans le scénario. Si la vérification se bloque lors d’un vrai redémarrage, considérez ce blocage comme un comportement de reprise à examiner.</p></details>
+        <details><summary>La commande gate indique que les deux exécutions sont incompatibles</summary><p>Comparez la charge de travail, la cible, le point de montage, la taille du disque, les motifs d’acquittement, les commandes des règles et le contrat de relance. Gardez-les identiques d’une exécution à l’autre et utilisez des identifiants de requête stables. Les binaires de l’application peuvent différer entre la référence et le candidat.</p></details>
+        <details><summary>Un rapport partagé s’ouvre, mais le rejeu ne trouve pas le disque</summary><p>Copiez l’intégralité du répertoire d’exécution enregistré et installez l’invité QNX en local. Si vous l’avez déplacé, mettez à jour le chemin de l’exécution dans la commande de rejeu. Lancer <code>blackout report</code> sur le répertoire déplacé actualise ses liens et ses commandes de rejeu.</p></details>
+      </section>
+
+      <section id="model" aria-labelledby="model-title" class="doc-section">
+        <h2 id="model-title">Fonctionnement de Blackout</h2>
+        <p>Le système de fichiers Power-Safe de QNX revient à un instantané stable. Une synchronisation peut rendre durable une partie d’une mise à jour, et l’instantané périodique peut tomber entre des écritures que l’application voulait effectuer ensemble. L’interposeur de Blackout enregistre les appels qui modifient des fichiers et force des instantanés pendant l’enregistrement, tandis que QEMU journalise les écritures de blocs. L’hôte reconstruit chaque disque candidat distinct et exécute la reprise et les vérifications sur un nouvel invité QNX.</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Constat</th><th scope="col">Signification</th></tr></thead><tbody>
+          <tr><th scope="row">Faille de synchronisation propre (Own-sync gap)</th><td>La synchronisation propre à l’application peut rendre durable un état qui enfreint une règle.</td></tr>
+          <tr><th scope="row">Acquitté mais non durable (Acknowledged but not durable)</th><td>L’application a signalé un succès avant qu’un état respectant la promesse soit assuré de survivre.</td></tr>
+          <tr><th scope="row">Faille du minuteur (Timer gap)</th><td>L’instantané périodique du système de fichiers peut rendre durable un état intermédiaire qui enfreint une règle.</td></tr>
+          <tr><th scope="row">Échec de la relance (Retry failed)</th><td>La relance a renvoyé un statut inattendu, ou le disque a enfreint une règle de relance après le démarrage suivant.</td></tr>
+        </tbody></table></div>
+        <p>La couverture porte sur la charge de travail enregistrée, sur un seul système de fichiers de données Power-Safe, avec un seul écrivain à la fois. Blackout trace les opérations libc prises en charge dans les programmes liés dynamiquement et tient compte des suspensions d’instantané de QNX. Les écritures par projection en mémoire, les écrivains liés statiquement, les écrivains concurrents, les disques pleins et les erreurs d’écriture sortent du modèle. Un essai de reprise met en œuvre la seconde coupure choisie.</p>
+        <p>Blackout partage avec ALICE les vérifications au niveau applicatif, et avec CrashMonkey le rejeu de blocs. Pour QNX, il s’appuie sur Power-Safe pour produire chaque instantané candidat sur un véritable invité, reconstruit ces instantanés à partir du journal d’écriture de QEMU et confronte le modèle obtenu à des coupures réelles. <a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md#prior-art-and-what-is-specific-to-qnx">Travaux antérieurs et modèle QNX</a></p>
+        <div class="related">
+          <a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md"><strong>Conception et modèle</strong><span>Reconstruction des instantanés, traces enregistrées et points de coupure.</span></a>
+          <a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md"><strong>Validation sur QNX</strong><span>Scénarios à réponse connue, coupures réelles et commandes de reproduction.</span></a>
+        </div>
+      </section>
+
+      <section id="release-notes" aria-labelledby="release-notes-title" class="doc-section">
+        <h2 id="release-notes-title">Notes de version</h2>
+        <p>Les notes de version sont publiées en anglais.</p>
+        <!-- release-notes -->
+        <p><a href="https://github.com/miwas1/blackout/blob/main/CHANGELOG.md">Consulter le journal des modifications sur GitHub</a></p>
+      </section>
+
+      <section id="report-an-issue" aria-labelledby="report-an-issue-title" class="doc-section">
+        <h2 id="report-an-issue-title">Signaler un problème</h2>
+        <p>Recherchez un signalement existant avant de déclarer un bogue ou de demander une fonctionnalité. Pour un bogue, indiquez la version ou le commit de Blackout, la configuration de votre hôte et de QNX, ainsi que le résultat attendu et le résultat obtenu. Un petit scénario synthétique et une sortie de vérification expurgée aident les mainteneurs à reproduire le comportement.</p>
+        <div class="related">
+          <a href="https://github.com/miwas1/blackout/issues"><strong>Parcourir les tickets GitHub</strong><span>Recherchez des signalements et abonnez-vous à un ticket pour suivre son évolution.</span></a>
+          <a href="https://github.com/miwas1/blackout/issues/new/choose"><strong>Ouvrir un ticket</strong><span>Signalez un bogue ou demandez une fonctionnalité.</span></a>
+        </div>
+      </section>
+      <footer class="page-footer"><span>Blackout · Apache-2.0</span><a href="#overview">Retour en haut ↑</a></footer>
+    </main>
+
+    <aside class="page-outline">
+      <nav aria-label="Sur cette page">
+        <p class="nav-label">Sur cette page</p>
+        <a href="#setup">Installer QNX et QEMU</a>
+        <a href="#first-run">Lancer l’exemple de passerelle</a>
+        <a href="#scenarios">Créer votre propre scénario</a>
+        <a href="#power-cuts">Rejouer une défaillance</a>
+        <a href="#ci">Contrôler une modification en CI</a>
+      </nav>
+      <div class="target-note"><span class="target-dot"></span><div><strong>Cible testée</strong><small>QNX 8.0 · x86_64 dans QEMU</small></div></div>
+    </aside>
+  </div>
+
+  <dialog class="search-dialog" id="search-dialog" aria-labelledby="search-title">
+    <div class="search-heading"><h2 id="search-title">Rechercher dans la documentation</h2><form method="dialog"><button type="submit" aria-label="Fermer la recherche">Échap</button></form></div>
+    <label class="sr-only" for="search-field">Rechercher dans les sections du guide et les commandes</label>
+    <input type="search" id="search-field" placeholder="Essayez replay, timeout ou after_ack" autocomplete="off">
+    <p id="search-status" aria-live="polite"></p>
+    <ul class="search-results" id="search-results"></ul>
+  </dialog>
+  <div class="sr-only" id="copy-status" role="status"></div>
+</body>
+</html>
