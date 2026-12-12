@@ -4,7 +4,15 @@
 
 First release, prepared for the QNX Global Hackathon (Developer Tooling & Host Tools).
 Target: QNX SDP 8.0 on x86_64 in QEMU, built with `qcc -Vgcc_ntox86_64`. Host: Linux with
-Python 3.
+Python 3.9 or later.
+
+### Evidence integrity
+
+- Held writes with no observed release, empty traces and writable shared mappings block a clean result.
+- Live cuts check operation order, paths, write lengths and hold transitions. Reports distinguish matching output from matching verdicts.
+- Saved runs record the observed guest identity, source revision, input and tool hashes. The CI gate checks timeout, recovery trials and live evidence for persisting findings.
+- Validation uses isolated output paths. Sweeps check input fingerprints and require the requested cut grid.
+- [Gateway codelab](docs/CODELAB.md) includes replay, a timed cut, the rollback check and an incomplete control.
 
 ### Commands
 
@@ -13,6 +21,9 @@ Python 3.
   `--confirm` follows up with live power cuts.
 - `cut`, `confirm` and `recovery-cut` kill the virtual machine at a chosen workload or
   recovery call and report what the next boot finds.
+- `cut --snapshot-after S --after K` waits for Power-Safe to commit at call `S`, then
+  resumes the workload and cuts after call `K`. `confirm` uses this when an acknowledgment
+  finding depends on an earlier periodic snapshot.
 - `replay` boots QNX on a saved state and opens a shell, or runs one command.
 - `compare` writes one page showing two runs. `gate` checks a candidate run against a
   baseline for new findings or lost evidence.
@@ -45,5 +56,6 @@ Python 3.
 ### Known limits
 
 Coverage applies to the recorded workload, one Power-Safe data filesystem and one writer at
-a time. Memory-mapped writes, statically linked writers, concurrent writers, full disks and
-write errors are outside it. [Roadmap](docs/ROADMAP.md)
+a time. Detection of a writable shared memory map on the test filesystem marks the run
+incomplete. Memory-mapped writes, statically linked writers, concurrent writers, full disks
+and write errors are outside coverage. [Roadmap](docs/ROADMAP.md)

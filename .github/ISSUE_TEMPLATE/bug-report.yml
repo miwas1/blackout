@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a problem with Blackout or its documentation.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Blackout version or commit
+      description: Paste the output of `./bin/blackout --version` or the Git commit you tested.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your Linux host, QNX SDP version, QEMU version, and any relevant output from `./bin/blackout doctor`.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the command and scenario, or the documentation URL. Use synthetic data in any sample scenario you share.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+      description: Include the exit status and sanitized report excerpts or error messages when available.
+    validations:
+      required: true

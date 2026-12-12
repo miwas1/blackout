@@ -38,9 +38,12 @@
         <a href="#ci">Compare builds in CI</a>
         <p class="nav-label">Reference</p>
         <a href="#examples">Example workloads</a>
+        <a href="#validation">Validation on QNX</a>
         <a href="#commands">Command reference</a>
         <a href="#troubleshooting">Troubleshooting</a>
         <a href="#model">How Blackout works</a>
+        <a href="#release-notes">Release notes</a>
+        <a href="#report-an-issue">Report an issue</a>
       </nav>
       <a class="sidebar-report" href="reports/meter-buggy.html">Open a sample report <span aria-hidden="true">↗</span></a>
     </aside>
@@ -66,7 +69,7 @@
         <h2 id="setup-title">Install and build</h2>
         <p>Clone the repository to use the CLI. Build the guest image and target binaries with your own QNX SDK. Run host commands from the repository root.</p>
         <div class="facts">
-          <div><span>Host</span><strong>Linux, Python 3, Make</strong></div>
+          <div><span>Host</span><strong>Linux, Python 3.9+, Make</strong></div>
           <div><span>Guest</span><strong>QNX SDP 8.0 · x86_64</strong></div>
           <div><span>Toolchain</span><strong>qcc 12.2.0 · QEMU</strong></div>
         </div>
@@ -93,7 +96,7 @@ make
 ./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
         <p>Run these as separate commands. The buggy run returns <code>1</code> because it finds broken rules. The fixed run should return <code>0</code>. Open <code>runs/guide-config-buggy/report.html</code> or the path printed next to <strong>Report</strong>.</p>
         <div class="code-block output" data-language="Fixed run · recorded output excerpt"><pre><code>Blackout  gateway-config-update-fixed
-  No findings. Every rule holds on every disk a power cut can leave in this run.
+  No findings. All applicable checks passed on the states modeled for this trace.
   5 calls, 2 distinct disk states, 1 acknowledgment</code></pre></div>
         <p>When you omit <code>--out</code>, the first run goes to <code>runs/&lt;scenario-name&gt;/</code> and repeated runs use a new directory. A path passed to <code>--out</code> must be empty or new. Use a new path when repeating this walkthrough.</p>
       </section>
@@ -160,10 +163,10 @@ rules:
 
       <section id="reports" aria-labelledby="reports-title" class="doc-section">
         <h2 id="reports-title">Read and share reports</h2>
-        <p>Start with the failed rule and its check output. Open the finding in the timeline to see which state was recovered, which calls can lead to it, and whether a live cut confirmed it. Call <code>0</code> is the disk before the workload.</p>
+        <p>Start with the failed rule and its check output. A problem can appear as several findings when the same check fails across different cut windows. Open a finding in the timeline to see the recovered state, which calls can lead to it, and its live-cut evidence. Call <code>0</code> is the disk before the workload.</p>
         <figure class="report-preview">
           <a href="reports/meter-buggy.html"><img src="assets/report.png" width="1180" height="1560" loading="lazy" alt="Blackout HTML report with a failed rule highlighted on the timeline and its recovered state shown below"></a>
-          <figcaption><span>Bundled offline report from the prepaid meter scenario</span><a href="reports/meter-buggy.html">Explore the report <span aria-hidden="true">↗</span></a></figcaption>
+          <figcaption><span>Prepaid meter report timeline</span><a href="reports/meter-buggy.html">Explore the report <span aria-hidden="true">↗</span></a></figcaption>
         </figure>
         <div class="table-wrap"><table><thead><tr><th scope="col">Artifact</th><th scope="col">Use</th></tr></thead><tbody>
           <tr><th scope="row"><code>report.html</code></th><td>Open in a browser, or share as a standalone HTML file. It includes check output, the timeline, and copyable replay commands.</td></tr>
@@ -171,16 +174,22 @@ rules:
           <tr><th scope="row"><code>junit.xml</code></th><td>Publish rule results through a CI test viewer.</td></tr>
           <tr><th scope="row">Saved run directory</th><td>Keep it for replay. It contains rebuilt disks, saved application files, and recovery logs. The teammate replaying it needs their own QNX setup.</td></tr>
         </tbody></table></div>
-        <p>Review logs and data before sharing a run. To regenerate the three reports from saved results on the host, use <code>./bin/blackout report runs/guide-config-buggy</code>.</p>
+        <p>Review logs and data before sharing a run. To regenerate the three reports from saved results on the host, use <code>./bin/blackout report runs/guide-config-buggy</code>. To run the replay commands in a hosted sample, first run the corresponding scenario locally to create the saved disks.</p>
       </section>
 
       <section id="power-cuts" aria-labelledby="power-cuts-title" class="doc-section">
         <h2 id="power-cuts-title">Confirm a finding and replay the disk</h2>
-        <p>The normal run reconstructs candidate disks. A live cut reruns the workload without forced snapshots and kills QEMU at the selected boundary. Some findings require a periodic snapshot at one point and a later cut, so a single live cut cannot confirm every finding.</p>
+        <p>The normal run reconstructs candidate disks. A live cut reruns the workload without forced snapshots and kills QEMU at the selected boundary. When a finding depends on an earlier periodic snapshot and a later acknowledgment, <code>--confirm</code> can wait for Power-Safe to commit at the earlier call, resume the workload, and cut after the acknowledgment.</p>
         <div class="code-block" data-language="Shell"><pre><code>./bin/blackout confirm runs/guide-config-buggy
 ./bin/blackout cut runs/guide-config-buggy --after 7
 ./bin/blackout replay runs/guide-config-buggy 7 -c 'cfgcheck consistent'</code></pre></div>
-        <p>In the bundled gateway scenario, call <code>7</code> is the sync associated with the mixed-version failure. In your own scenario, get the call number from the report. <code>cut --wait</code> pauses long enough for the periodic snapshot before the VM is killed.</p>
+        <p>In the bundled gateway scenario, call <code>7</code> is the sync associated with the mixed-version failure. In your own scenario, get the call number from the report.</p>
+        <h3 id="staged-snapshot">Wait for a snapshot before a later cut</h3>
+        <p>The buggy app updater can acknowledge an installation that leaves an empty <code>app.bin</code> after reboot. In this scenario Power-Safe commits the empty file while the workload is paused after call <code>7</code>. The workload resumes and acknowledges the update after call <code>11</code>, then Blackout kills QEMU. The launcher expects 3000 bytes.</p>
+        <div class="code-block" data-language="Shell · app updater"><pre><code>./bin/blackout run demos/appupdate/install-buggy.yml --confirm --out runs/guide-appupdate
+./bin/blackout cut runs/guide-appupdate --after 11 --snapshot-after 7</code></pre></div>
+        <p>The first command exits <code>1</code> when it finds the bug. Run the two commands separately. For a manual cut, <code>--snapshot-after S</code> waits at an earlier call <code>S</code>, where <code>1 ≤ S &lt; K</code>. Use <code>--wait</code> to allow a periodic snapshot at the cut boundary itself. Choose one timing option per cut.</p>
+        <h3 id="replay">Replay a saved state</h3>
         <p>Use <code>replay RUN STATE</code> for an interactive QNX shell on a copy of the saved disk, before the scenario's recovery ran. Use <code>-c</code> to execute a command on that disk and return to your host shell.</p>
         <aside class="callout"><strong>When a rerun takes a different path</strong><p>An acknowledgment finding is confirmed only when the expected acknowledgment occurs before the live cut and the result agrees with the reconstructed outcome. Check the live output in the report if it lists a different acknowledgment or an unmatched result.</p></aside>
       </section>
@@ -192,12 +201,13 @@ rules:
         <div class="code-block" data-language="YAML · fixed meter excerpt"><pre><code>retry: meterd recharge --token 4417-0092-5530 --amount 50000
 retry_statuses:
   - 0
+  - 1
 retry_rules:
   - name: retry leaves balance matching used tokens
     check: meterctl verify
   - name: retry leaves exactly one credit after reboot
     check: meterctl credited-once 60000 4417-0092-5530</code></pre></div>
-        <p>These two checks assert both a consistent ledger and an exact result. Together they catch a duplicate credit that would satisfy a check for a minimum balance.</p>
+        <p>The fixed meter returns success for an identical retry without applying the credit again. The two checks verify that the ledger is consistent and contains exactly one credit. A duplicate credit can satisfy a check for a minimum balance. <a href="reports/meter-compare.html">Compare the saved meter runs</a></p>
         <h3 id="second-cut">Cut power during recovery</h3>
         <p>First list recovery calls on a reconstructed workload disk. Then select one of those recovery calls for a second cut. Blackout saves the interrupted disk, boots another QNX guest, and checks the obligations from the original workload cut.</p>
         <div class="code-block" data-language="Shell · fixed telemetry example"><pre><code>./bin/blackout run demos/tqueue/accept-fixed.yml --out runs/guide-telemetry
@@ -211,6 +221,7 @@ retry_rules:
         <p>Use separate output directories for baseline and candidate. Keep the same scenario contract and stable operation IDs. The gate compares rule and operation identities across runs so changed call numbers alone leave the gate result unchanged.</p>
         <div class="code-block" data-language="Shell"><pre><code>./bin/blackout compare runs/guide-config-buggy runs/guide-config-fixed
 ./bin/blackout gate runs/guide-config-buggy runs/guide-config-fixed</code></pre></div>
+        <p>The gate checks timeout and input fingerprints, compares recovery trials and requires live confirmation coverage for persisting findings. Keep the checker separate from the changing application. Review all saved evidence for secrets before sharing it.</p>
         <p>Use <code>run</code> to fail a job for any finding. Use <code>gate</code> to allow findings already present in the baseline and fail on new findings, a changed contract, or reduced evidence. Archive <code>report.html</code> and <code>junit.xml</code> with the job. For the QNX Everywhere setup, boot guests on a local machine and transfer those artifacts to the CI system.</p>
         <div class="table-wrap"><table><thead><tr><th scope="col">Exit code</th><th scope="col"><code>run</code></th><th scope="col"><code>gate</code></th></tr></thead><tbody>
           <tr><th scope="row"><code>0</code></th><td>Complete, with no findings.</td><td>No new findings.</td></tr>
@@ -241,6 +252,17 @@ make sqlite
         <p>For file saves, time-series storage, MQTT persistence, lease files, and automotive logging, see the test harness for existing projects. It contains pinned versions, build instructions, and scenarios. <a href="https://github.com/miwas1/blackout/tree/main/oss">Open-source test harness</a></p>
       </section>
 
+      <section id="validation" aria-labelledby="validation-title" class="doc-section">
+        <h2 id="validation-title">Validation on QNX</h2>
+        <p>In an earlier 330-cut sweep, all 330 boots passed filesystem, mount and recovery checks. Application rules exposed failures on 49 of those same boots. Ten depended on an acknowledgment. These controlled cases include repeated interruptions and deliberately faulty workloads.</p>
+        <p><a href="reports/gateway-buggy.html#cut-pair-8">Compare two live cuts at call 8</a> · <a href="reports/gateway-compare.html">Compare the gateway builds</a></p>
+        <p>All 15 bundled scenarios matched their expected results on QNX 8.0. Across the campaign, 25 live cuts confirmed 32 of 38 findings, including cuts that waited for a snapshot before a later acknowledgment. A call-by-call sweep found that all 330 cuts produced recovery and check outcomes allowed by the model.</p>
+        <div class="code-block" data-language="Shell"><pre><code>make test
+./scripts/validate.sh demos/appupdate</code></pre></div>
+        <p><code>make test</code> runs the Linux host tests. The validation script runs both app updater scenarios on local QNX guests and prints the directory containing the results. To sweep the <code>runs/guide-appupdate</code> run created in the <a href="#staged-snapshot">staged snapshot example</a>, use <code>python3 scripts/sweep.py --timer runs/guide-appupdate</code>. <a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md">Validation tables and reproduction instructions</a></p>
+        <p>The challenge suite also checks bounded recovery, duplicate credit on retry, different meter request parameters, and incomplete evidence for detected writable shared memory maps. <a href="https://github.com/miwas1/blackout/blob/main/scripts/run-challenges.py">QNX challenge suite</a></p>
+      </section>
+
       <section id="commands" aria-labelledby="commands-title" class="doc-section">
         <h2 id="commands-title">Command reference</h2>
         <p>Run each command as <code>./bin/blackout …</code> from the repository root. <code>RUN</code> is a saved run directory, <code>STATE</code> is a workload call number or state identifier, and <code>K</code> is a call number.</p>
@@ -248,7 +270,7 @@ make sqlite
           <tr><th scope="row"><code>doctor [--json]</code></th><td>Check the SDK, compiler, QEMU, KVM, guest image, and target binaries. Add <code>--json</code> for structured output.</td></tr>
           <tr><th scope="row"><code>run SCENARIO [-o DIR] [-j JOBS] [--confirm] [-v]</code></th><td>Record the workload and check it. Defaults to four parallel recovery guests. <code>--confirm</code> also attempts live cuts for reproducible findings.</td></tr>
           <tr><th scope="row"><code>confirm RUN [-j JOBS] [-v]</code></th><td>Attempt live confirmation of findings in a saved run. Defaults to two concurrent cuts.</td></tr>
-          <tr><th scope="row"><code>cut RUN --after K [--wait]</code></th><td>Cut after a workload call. Use <code>0</code> before the first call or <code>--wait</code> to allow a timer snapshot first.</td></tr>
+          <tr><th scope="row"><code>cut RUN --after K [--wait | --snapshot-after S]</code></th><td>Cut after a workload call. Use <code>0</code> for a cut before the first call. <code>--wait</code> waits at the cut boundary, and <code>--snapshot-after S</code> waits at an earlier call and resumes.</td></tr>
           <tr><th scope="row"><code>replay RUN STATE [-c CMD]</code></th><td>Boot a saved disk. Accepts a call number, a state ID, or a recovery trial ID. Run a shell or execute <code>CMD</code>.</td></tr>
           <tr><th scope="row"><code>recovery-cut RUN STATE [--after K] [--workload-cut T] [--wait]</code></th><td>List recovery calls for a workload state or cut after a selected recovery call. <code>--wait</code> requires <code>--after</code>.</td></tr>
           <tr><th scope="row"><code>compare BASELINE CANDIDATE [-o FILE]</code></th><td>Generate a side-by-side HTML report.</td></tr>
@@ -270,7 +292,7 @@ make sqlite
         <details><summary>Doctor reports that qcc, the guest image, or target binaries are missing</summary><p>Source the SDK environment in your current shell. Build the guest with <code>./scripts/build-guest.sh</code>, then run <code>make</code> from the root. If the SDK is installed elsewhere, export <code>QNX_BASE</code> before running the guest build and doctor.</p></details>
         <details><summary>The QEMU driver check fails</summary><p>Use <code>qemu-system-x86_64 -drive format=help</code> and look for <code>blklogwrites</code>. Use a QEMU build that includes it. If QEMU reports guest startup errors, inspect <code>record/console.out</code> inside the run directory and try again with <code>-j 1</code>.</p></details>
         <details><summary>Blackout cannot open a scenario file or its binaries</summary><p>Run the build first. Paths in <code>files</code> are relative to the YAML file. A reused <code>--out</code> path also fails if it contains files. Use a new directory to keep the earlier run available.</p></details>
-        <details><summary>The run is incomplete or an acknowledgment is missing</summary><p>Open the report and inspect the recorded workload output. Check that the workload exits successfully, prints and flushes the expected message, and matches the configured regex. For a missing snapshot or an unanalysed state, use the call or state named in the report to find the relevant trace or recovery output.</p></details>
+        <details><summary>The run is incomplete or an acknowledgment is missing</summary><p>Read the incomplete reason in the report. Check for empty capture, shared writable mappings and held writes with no observed release. For a missing acknowledgment, check that the workload exits successfully, prints and flushes the expected message, and matches the configured regex. For a missing snapshot or an unanalysed state, use the call or state named in the report to find the relevant trace or recovery output. A detected writable shared memory map on the test filesystem also marks the run incomplete.</p></details>
         <details><summary>A recovery or rule check times out</summary><p>Try the same recovery or check on a replay of the state named in the report. If the application genuinely needs more time, set <code>timeout</code> in the scenario. If the check hangs during a real reboot, treat the hang as part of the recovery behavior you need to investigate.</p></details>
         <details><summary>The gate says the two runs are incompatible</summary><p>Compare the workload, target, mount, disk size, acknowledgment patterns, rule commands, and retry contract. Keep them consistent between runs and use stable request IDs. The application binaries can differ between baseline and candidate.</p></details>
         <details><summary>A shared report opens, but replay cannot find the disk</summary><p>Copy the entire saved run directory and install the QNX guest locally. Update the run path in the replay command if you moved it. Running <code>blackout report</code> on the moved directory refreshes its links and replay commands.</p></details>
@@ -283,11 +305,28 @@ make sqlite
           <tr><th scope="row">Own-sync gap</th><td>The application’s own sync can make a rule-breaking state durable.</td></tr>
           <tr><th scope="row">Acknowledged but not durable</th><td>The application reported success before a state that honors the promise was guaranteed to survive.</td></tr>
           <tr><th scope="row">Timer gap</th><td>The filesystem’s periodic snapshot can make an intermediate, rule-breaking state durable.</td></tr>
+          <tr><th scope="row">Retry failed</th><td>The retry returned an unexpected status or the disk failed a retry rule after the next boot.</td></tr>
         </tbody></table></div>
-        <p>Coverage applies to the recorded workload on one Power-Safe data filesystem with one writer at a time. Blackout traces supported libc operations in dynamically linked programs. Memory-mapped writes, statically linked writers, concurrent writers, full disks, and write errors fall outside the model. A recovery trial exercises the selected second cut.</p>
+        <p>Coverage applies to the recorded workload on one Power-Safe data filesystem with one writer at a time. Blackout traces supported libc operations in dynamically linked programs and accounts for QNX snapshot holds. Memory-mapped writes, statically linked writers, concurrent writers, full disks, and write errors fall outside the model. A recovery trial exercises the selected second cut.</p>
+        <p>Blackout shares application-level checks with ALICE and block replay with CrashMonkey. For QNX, it uses Power-Safe to make each candidate snapshot on a real guest, reconstructs those snapshots from QEMU’s write log, and checks the resulting model against live cuts. <a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md#prior-art-and-what-is-specific-to-qnx">Prior art and the QNX model</a></p>
         <div class="related">
           <a href="https://github.com/miwas1/blackout/blob/main/docs/DESIGN.md"><strong>Design and model</strong><span>Snapshot reconstruction, recorded traces, and cut boundaries.</span></a>
           <a href="https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md"><strong>Validation on QNX</strong><span>Known-answer scenarios, live cuts, and reproduction commands.</span></a>
+        </div>
+      </section>
+
+      <section id="release-notes" aria-labelledby="release-notes-title" class="doc-section">
+        <h2 id="release-notes-title">Release notes</h2>
+        <!-- release-notes -->
+        <p><a href="https://github.com/miwas1/blackout/blob/main/CHANGELOG.md">View the changelog on GitHub</a></p>
+      </section>
+
+      <section id="report-an-issue" aria-labelledby="report-an-issue-title" class="doc-section">
+        <h2 id="report-an-issue-title">Report an issue</h2>
+        <p>Search for an existing report before filing a bug or requesting a feature. For a bug, include the Blackout version or commit, your host and QNX setup, and the expected and actual result. A small synthetic scenario and sanitized check output help maintainers reproduce the behavior.</p>
+        <div class="related">
+          <a href="https://github.com/miwas1/blackout/issues"><strong>Browse GitHub issues</strong><span>Search reports and subscribe to an issue for updates.</span></a>
+          <a href="https://github.com/miwas1/blackout/issues/new/choose"><strong>File an issue</strong><span>Report a bug or request a feature.</span></a>
         </div>
       </section>
       <footer class="page-footer"><span>Blackout · Apache-2.0</span><a href="#overview">Back to top ↑</a></footer>

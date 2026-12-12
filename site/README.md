@@ -2,7 +2,8 @@
 
 This static site contains the developer guide and copies of the repository's public sample
 reports and scenarios. Edit the guide in `public/index.html`. The build stages the published
-files in `site/dist/`.
+files in `site/dist/`. The repository README points readers to the public guide and its
+interactive meter comparison. The build also publishes the gateway examples, including the per-example JSON and JUnit output. Only use synthetic, reviewed data in these files. [Blackout Docs](https://blackout-docs.amplify.app/)
 
 ## Build and preview
 
@@ -17,41 +18,70 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site/dist
 Open `http://127.0.0.1:8080/`. Try the search box, copy a code block, and open the sample
 comparison. You can also open `site/dist/index.html` from your file manager.
 
-## Publish to AWS Amplify
+## Release notes and developer feedback
+
+Edit [CHANGELOG.md](../CHANGELOG.md) for user-facing changes. Put newer releases first,
+using level-two version headings, level-three categories, and bullet lists. The site build
+renders the changelog into the searchable release notes section. The next Amplify deployment
+publishes those notes. [Hosted release notes](https://blackout-docs.amplify.app/#release-notes)
+
+Track developer feedback in GitHub Issues. Triage each report with a label and an owner,
+then link the fixing pull request with `Fixes #123` using the issue's number. GitHub can
+close the issue when the PR merges into the default branch. For user-facing fixes, record
+the change and link the issue in the relevant changelog entry.
+[GitHub Issues](https://github.com/miwas1/blackout/issues) ·
+[Linking pull requests to issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+
+## Update the existing Amplify Gen 3 app
+
+Use the AWS account and Region that own the `blackout-docs` app. Its `production`
+environment serves the URL linked from the repository README.
+
+### Deploy with the AWS CLI
+
+From the repository root, check that `blackout-docs` appears in the app list before
+deploying. Use a current AWS CLI v2 with the `amplifygen3` command. Select the owning
+account and Region with `--profile` and `--region` if your CLI defaults differ.
+
+```sh
+node site/build.mjs
+aws amplifygen3 app list
+aws amplifygen3 env get --app blackout-docs --env production
+aws amplifygen3 deploy --app blackout-docs --env preview --prebuilt site/dist
+```
+
+Check that the environment details show the expected public URL. Open the preview **Visit**
+URL printed by the deploy command and try the guide search and sample comparison. Publish
+the same build to the existing production environment when ready.
+
+```sh
+aws amplifygen3 deploy --app blackout-docs --env production --prebuilt site/dist
+```
+
+Open the production **Visit** URL after the deployment succeeds. The environment URL stays
+the same across deployments, so the links in the repository README continue to work.
+[AWS deployment guide](https://docs.aws.amazon.com/amplify/latest/userguide/deploy-your-app-deployments.html) ·
+[AWS environment URLs](https://docs.aws.amazon.com/amplify/latest/userguide/multi-environments.html)
 
 ### Upload a ZIP in the console
 
-Upload `site/blackout-docs.zip` from the local build handoff, or regenerate it from the
-repository root.
+From the repository root, build and package the site. The resulting archive has `index.html`
+at its root.
 
 ```sh
 node site/build.mjs
 (cd site/dist && python3 -m zipfile -c ../blackout-docs.zip .)
 ```
 
-In the Amplify console, choose **Create new app**, then **Deploy without Git**. Choose
-**Drag and drop**, supply your app and branch names, and upload the ZIP. Choose **Save and
-deploy**, then open the URL Amplify displays. The archive puts `index.html` at its root.
-[AWS manual deployment guide](https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html)
+In the Amplify console open **blackout-docs**, choose **Deployments** → **New deployment**,
+and select the existing environment. If the console offers a prebuilt upload, select
+`site/blackout-docs.zip` and deploy. For console setups that only offer a source upload,
+use the CLI above to deploy the prebuilt site. [AWS manual deployment guide](https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html)
 
-### Deploy with the Amplify Gen 3 CLI
-
-Use a current AWS CLI v2 with the `amplifygen3` command. The checked-in
-`amplify.jsonc` configures the app name `blackout-docs`, the build command, and the
-output directory. Choose a different name in that file if the name belongs to another app
-in your account.
-
-```sh
-node site/build.mjs
-aws amplifygen3 app list
-aws amplifygen3 deploy --prebuilt site/dist --env preview
-```
-
-Open the **Visit** URL from the deployment output. After checking the preview, use the same
-prebuilt command with `--env production` when you are ready to publish. For a source build,
-run `aws amplifygen3 deploy --env preview` from the repository root. The included
-`.amplifyignore` limits the source upload to the documentation and its build inputs.
-[AWS CLI deployment reference](https://docs.aws.amazon.com/cli/latest/reference/amplifygen3/deploy.html)
+If the console uses a connected Git branch, push the committed site changes to the branch
+tracked by the intended environment. The checked-in `amplify.jsonc` tells Amplify to run
+`node site/build.mjs` and serve `site/dist/`.
+[AWS Git deployment guide](https://docs.aws.amazon.com/amplify/latest/userguide/multi-environments.html)
 
 Amplify hosts the HTML, CSS, scripts, and public examples. The QNX SDK, guest image, and
 application tests run on your own development machine.

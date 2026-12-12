@@ -1,6 +1,7 @@
 # Only public documentation and the exact build inputs are needed by Amplify.
 /*
 !/amplify.jsonc
+!/CHANGELOG.md
 !/site/
 /site/*
 !/site/public/
