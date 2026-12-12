@@ -33,7 +33,7 @@ Commands (QNX SDP at `~/qnx800`, guest image in `guest/`, both outside git):
 - `./bin/blackout compare runs/<a> runs/<b>` writes one page showing two runs.
 - `make sqlite` builds the optional SQLite demo (run `demos/sqlite/fetch.sh` first).
 - `./scripts/run-demos.sh` runs all seven demo scenarios with their real power cuts; the README's numbers come from it.
-- `./scripts/validate.sh [demos/<dir> ...]` runs every scenario with its real power cuts and compares the result with `demos/expected.json`; `python3 scripts/validate.py` compares saved runs again without a guest.
+- `./scripts/validate.sh [demos/<dir> ...]` runs every scenario with its real power cuts and compares the result with `demos/expected.json`; `python3 scripts/validate.py --runs "$ROOT" --codes "$ROOT/validate.codes"` checks the directory printed by the validation script without a guest.
 - `python3 scripts/sweep.py [--timer] runs/<name> ...` makes a real power cut after every call of saved runs and checks each outcome against the model.
 - `make test` runs the Linux-only unit tests of the host logic.
 

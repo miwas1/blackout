@@ -3,10 +3,10 @@
 [README.md](README.md) lists what Blackout should catch in six real projects, written before
 anything ran. This file is what happened when they ran, on QNX SDP 8.0 guests under QEMU.
 
-Everything between the markers below is written by `oss/check.py --markdown oss/RESULTS.md`
+The table below records a historical campaign from before the current fingerprint checks. Generate a new table with `oss/check.py --runs "$ROOT" --markdown oss/RESULTS.md`
 from the saved runs, rule by rule, next to the prediction that was committed to
 [expected.json](expected.json) before the scenario's first run. Each scenario also has a full
-report in `runs/<scenario-name>/report.html`.
+report in `$ROOT/<scenario-name>/report.html`. Use the campaign directory printed by `oss/run.sh` for `ROOT`. Agreement with an author prediction measures consistency of the forecast. It cannot establish detection accuracy or an upstream defect.
 
 ```
 oss/fetch.sh                                         # download the six projects at pinned commits

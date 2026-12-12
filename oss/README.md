@@ -11,7 +11,7 @@ as it was. What happened when the projects ran is in [RESULTS.md](RESULTS.md).
 ```
 oss/fetch.sh            # downloads all six at pinned commits into oss/vendor/ (not committed)
 oss/build.sh            # builds them for QNX 8.0 x86_64 into build/oss/
-oss/run.sh flashdb vim  # runs a project's scenarios on QNX and compares with expected.json
+oss/run.sh flashdb vim  # creates runs/oss-XXXXXXXX and compares with expected.json
 ```
 
 ## The projects

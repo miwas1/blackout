@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,8 +62,10 @@ def qemu_pids_for(needle):
 
 
 def main():
-    shutil.rmtree(OUT_BASE, ignore_errors=True)
+    global OUT_BASE
     os.makedirs(OUT_BASE, exist_ok=True)
+    OUT_BASE = tempfile.mkdtemp(prefix="campaign-", dir=OUT_BASE)
+    print("Campaign", OUT_BASE, flush=True)
     results = []
     failed = 0
 
@@ -173,10 +176,10 @@ def main():
     fdb_dir = os.path.join(ROOT, "runs", "oss-flashdb-kv-first-start")
     if os.path.isfile(os.path.join(fdb_dir, "results.json")):
         fdb_doc = json.load(open(os.path.join(fdb_dir, "results.json")))
-        fdb_ov = find_qcow2(fdb_dir)
+        fdb_ov = find_qcow2(os.path.join(fdb_dir, "recover"))
         record("stress_125_state_oss_cleanup",
                len(fdb_doc["calls"]) == 124 and len(fdb_doc["not_analysed"]) == 0 and len(fdb_ov) == 0,
-               "calls=%d, distinct_states=%d, not_analysed=%d, leftover_qcow2=%d" % (
+               "calls=%d, distinct_states=%d, not_analysed=%d, leftover_recover_qcow2=%d" % (
                    len(fdb_doc["calls"]), len(fdb_doc["states"]), len(fdb_doc["not_analysed"]), len(fdb_ov)))
 
     with open(os.path.join(OUT_BASE, "stress-results.json"), "w") as f:

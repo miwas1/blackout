@@ -13,11 +13,15 @@ The cuts are made on a copy of the run in runs/sweep/<name>, so the original run
 report are left as they were. Each cut is `blackout cut`; this script only loops and reads
 what that command recorded.
 
-Usage: sweep.py [--timer] [--jobs N] [--update FILE] runs/<name> ...
-Exit status: 0 every cut came back to an allowed state, 1 some cut did not or could not be
+Usage: sweep.py [--timer] [--jobs N] [--out DIR] [--report] [--update FILE] runs/<name> ...
+Exit status: 0 all sampled outcomes matched, 1 some cut did not or could not be
 analysed, 2 a cut could not be run.
 """
+import argparse
+from collections import Counter
 import concurrent.futures
+from pathlib import Path
+from copy import deepcopy
 import json
 import os
 import shutil
@@ -26,22 +30,60 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLACKOUT = os.path.join(ROOT, "bin", "blackout")
+sys.path.insert(0, ROOT)
+from blackout import evidence, pipeline  # noqa: E402
 
 
-def sweep_one(run_dir, timer):
-    """Run every cut for one saved run. Returns (name, summary dict)."""
-    name = os.path.basename(os.path.normpath(run_dir))
-    work = os.path.join(ROOT, "runs", "sweep", name)
-    if not os.path.isfile(os.path.join(work, "results.json")):
-        os.makedirs(work, exist_ok=True)
-        shutil.copytree(os.path.join(run_dir, "files"), os.path.join(work, "files"), dirs_exist_ok=True)
-        with open(os.path.join(run_dir, "results.json")) as f:
-            doc = json.load(f)
-        doc["live_cuts"] = []  # the sweep makes every cut itself, including those confirm made
-        with open(os.path.join(work, "results.json"), "w") as f:
-            json.dump(doc, f)
-    with open(os.path.join(work, "results.json")) as f:
-        doc = json.load(f)
+def _immutable(doc):
+    """Only live cuts and derived verdicts are expected to change."""
+    return {k: v for k, v in doc.items() if k not in {
+        "results_dir", "live_cuts", "findings", "problems", "incomplete", "notes"}}
+
+
+def _files(folder):
+    return evidence.inputs({p.name: p for p in (folder / "files").iterdir() if p.is_file()})
+
+
+def _read(path):
+    return json.loads((path / "results.json").read_text(encoding="utf-8"))
+
+
+def _prepare(run_dir, work, timer, report_only):
+    doc = _read(run_dir)
+    if not doc["calls"] or doc.get("incomplete") or doc["not_analysed"]:
+        raise ValueError("source trace is empty or incomplete")
+    files = _files(run_dir)
+    prov = doc.get("provenance", {})
+    if prov.get("files") != files or not prov.get("guest") or not prov.get("engine"):
+        raise ValueError("unverified files or missing provenance, record the run again")
+    identity = {"source_sha256": evidence.digest(run_dir / "results.json"), "timer": timer,
+                "files": files, "engine": prov["engine"], "guest": prov["guest"]}
+    if not report_only:
+        engine = evidence.inputs({p.name: p for p in Path(ROOT, "blackout").glob("*.py")})
+        if engine != prov["engine"]:
+            raise ValueError("engine changed since recording")
+    if not work.exists() and not report_only:
+        work.mkdir(parents=True)
+        shutil.copytree(run_dir / "files", work / "files")
+        clean = deepcopy(doc)
+        clean["live_cuts"] = []
+        (work / "results.json").write_text(json.dumps(pipeline.judge_doc(clean)))
+        (work / "source.json").write_text(json.dumps(identity))
+    if not (work / "source.json").is_file() or json.loads((work / "source.json").read_text()) != identity:
+        raise ValueError("missing or stale sweep manifest, choose a fresh --out directory")
+    saved = _read(work)
+    if _immutable(doc) != _immutable(saved) or files != _files(work):
+        raise ValueError("sweep inputs differ from the recording")
+    return saved
+
+
+def sweep_one(run_dir, timer, out=None, report_only=False):
+    run_dir = Path(run_dir).resolve()
+    name = run_dir.name
+    work = (Path(out) if out else Path(ROOT, "runs", "sweep")) / name
+    doc = _prepare(run_dir, work, timer, report_only)
+    if report_only:
+        return name, summarise(work, timer=timer)
     done = {(c["after_call"], c["waited_for_timer"]) for c in doc.get("live_cuts", [])
             if c.get("snapshot_after") is None}
     failed = []
@@ -54,19 +96,30 @@ def sweep_one(run_dir, timer):
                                   stderr=subprocess.STDOUT)
             if proc.returncode not in (0, 1, 3):
                 failed.append((k, wait, proc.stdout.decode("utf-8", "replace").strip()[-300:]))
-    return name, summarise(work, failed)
+    return name, summarise(work, failed, timer)
 
 
-def summarise(work, failed=()):
+def summarise(work, failed=(), timer=False):
     with open(os.path.join(work, "results.json")) as f:
         doc = json.load(f)
     cuts = [c for c in doc.get("live_cuts", []) if c.get("snapshot_after") is None]
     rows = {"calls": len(doc["calls"]), "cuts": len(cuts), "plain": 0, "timer": 0,
             "exact": 0, "verdicts": 0, "outside": [], "not_analysed": [], "failed": list(failed)}
+    expected = Counter((k, wait) for k in range(len(doc["calls"]) + 1)
+                       for wait in ([False, True] if timer else [False]))
+    actual = Counter((c["after_call"], c["waited_for_timer"]) for c in cuts)
+    if expected != actual or len(cuts) != len(doc["live_cuts"]):
+        rows["failed"].append((0, False, "missing, duplicate or unexpected cuts in sweep"))
+    if doc.get("incomplete") or doc.get("not_analysed"):
+        rows["failed"].append((0, False, "incomplete evidence"))
+    # Recompute matches and acknowledgment differences from the actual outcomes.
+    checked = pipeline.judge_doc(deepcopy(doc))
+    if checked["incomplete"] or checked["live_cuts"] != doc["live_cuts"]:
+        rows["failed"].append((0, False, "cut evidence failed re-evaluation"))
     for c in cuts:
         rows["timer" if c["waited_for_timer"] else "plain"] += 1
         label = "after call %d%s" % (c["after_call"], ", snapshot period waited" if c["waited_for_timer"] else "")
-        if not c["analysed"]:
+        if not c["analysed"] or c.get("ack_differences"):
             rows["not_analysed"].append(label)
         elif not c["matching_calls"]:
             rows["outside"].append(label)
@@ -76,7 +129,7 @@ def summarise(work, failed=()):
 
 
 def markdown_table(results):
-    lines = ["| Scenario | Calls | Real power cuts | Came back to a state the model allows | Outside the model | Not analysed |",
+    lines = ["| Scenario | Calls | Real power cuts | Compatible with a modeled outcome | Outside the model | Not analysed |",
              "| --- | --- | --- | --- | --- | --- |"]
     total = {"cuts": 0, "ok": 0, "outside": 0, "na": 0}
     for name, r in results:
@@ -105,40 +158,30 @@ def update_doc(path, table):
 
 
 def main(argv):
-    timer, jobs, doc_path, report_only = False, 3, None, False
-    while argv and argv[0].startswith("--"):
-        if argv[0] == "--timer":
-            timer, argv = True, argv[1:]
-        elif argv[0] == "--report":
-            report_only, argv = True, argv[1:]  # print what earlier sweeps recorded; cut nothing
-        elif argv[0] in ("--jobs", "--update") and len(argv) > 1:
-            if argv[0] == "--jobs":
-                jobs = int(argv[1])
-            else:
-                doc_path = argv[1]
-            argv = argv[2:]
-        else:
-            raise SystemExit(__doc__)
-    if not argv:
-        raise SystemExit(__doc__)
-    for run_dir in argv:
-        if not os.path.isfile(os.path.join(run_dir, "results.json")):
-            raise SystemExit("%s is not a saved run" % run_dir)
-
-    if report_only:
-        results = [(os.path.basename(os.path.normpath(d)),
-                    summarise(os.path.join(ROOT, "runs", "sweep", os.path.basename(os.path.normpath(d)))))
-                   for d in argv]
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-            results = list(pool.map(lambda d: sweep_one(d, timer), argv))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--timer", action="store_true")
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--out", help="dedicated sweep campaign directory")
+    parser.add_argument("--update", dest="doc_path")
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("runs", nargs="+", type=Path)
+    args = parser.parse_args(argv)
+    if args.jobs < 1 or len({d.resolve().name for d in args.runs}) != len(args.runs):
+        parser.error("use a positive job count and distinct run names")
+    doc_path = args.doc_path
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results = list(pool.map(lambda d: sweep_one(d, args.timer, args.out, args.report), args.runs))
+    except (OSError, KeyError, IndexError, TypeError, ValueError, pipeline.PipelineError) as exc:
+        print("FAIL  cannot verify sweep: %s" % exc)
+        return 2
 
     status = 0
     for name, r in results:
         ok = r["exact"] + r["verdicts"]
         bad = r["outside"] or r["not_analysed"] or r["failed"]
         print("%s  %-32s %d calls, %d real cuts (%d at once, %d after the snapshot period): "
-              "%d came back to a state the model allows (%d same text, %d same verdicts)" % (
+              "%d matched a modeled outcome (%d same text, %d same verdicts)" % (
                   "FAIL" if bad else "PASS", name, r["calls"], r["cuts"], r["plain"], r["timer"],
                   ok, r["exact"], r["verdicts"]))
         for label in r["outside"]:
@@ -153,8 +196,13 @@ def main(argv):
     total = sum(r["cuts"] for _n, r in results)
     good = sum(r["exact"] + r["verdicts"] for _n, r in results)
     print()
-    print("%d real power cuts; %d came back to a state the model allows." % (total, good))
-    if doc_path:
+    print("%d real power cuts; %d matched a modeled outcome." % (total, good))
+    if doc_path and not status:
+        expected = {k for k in json.loads(Path(ROOT, "demos/expected.json").read_text())
+                    if not k.startswith("_")}
+        if not args.timer or {name for name, _ in results} != expected:
+            print("FAIL  updating the full table requires all scenarios and --timer")
+            return 2
         update_doc(doc_path, markdown_table(results))
         print("sweep table in %s rewritten" % doc_path)
     return status

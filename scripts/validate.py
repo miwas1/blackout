@@ -6,7 +6,7 @@ class, how many real power cuts, and how many findings those cuts confirmed. Thi
 reads the saved runs in runs/ and prints one PASS or FAIL line per scenario. It boots
 nothing; scripts/validate.sh produces the runs.
 
-Usage: validate.py [--runs DIR] [--update FILE] [--codes FILE] [scenario-name ...]
+Usage: validate.py --runs DIR [--update FILE] [--manifest FILE] [--codes FILE] [scenario-name ...]
        (default: every scenario in expected.json)
 
 With --codes FILE (lines of "<scenario-name> <status>", written by scripts/validate.sh) the
@@ -18,12 +18,15 @@ number that was typed by hand.
 
 Exit status: 0 everything matched, 1 something differed or a run is missing.
 """
+import argparse
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_RUNS = os.path.join(ROOT, "runs")
+sys.path.insert(0, ROOT)
+from scripts.verification import issues  # noqa: E402
+from blackout import evidence, scenario  # noqa: E402
 
 
 def actual(name, runs):
@@ -35,9 +38,16 @@ def actual(name, runs):
     classes = {}
     for finding in doc["findings"]:
         classes[finding["class"]] = classes.get(finding["class"], 0) + 1
-    unclean = doc["not_analysed"] or doc.get("incomplete")
+    try:
+        errors = issues(doc, name, path, "demos")
+    except (OSError, KeyError, ValueError, TypeError, IndexError, scenario.ScenarioError, AttributeError) as error:
+        errors = ["invalid evidence: %s" % error]
     return {
-        "exit": 1 if doc["findings"] else (3 if unclean else 0),
+        "exit": 3 if errors else int(bool(doc["findings"])),
+        "errors": errors,
+        "ids": sorted(a["id"] for a in doc["acks"] if "id" in a),
+        "locations": [[f["rule"], f["class"], f["calls"]] for f in doc["findings"]],
+        "provenance": doc.get("provenance", {}),
         "findings": classes,
         "real_cuts": len(doc.get("live_cuts", [])),
         "confirmed": sum(1 for f in doc["findings"] if (f.get("live") or {}).get("status") == "confirmed"),
@@ -97,36 +107,65 @@ def update_doc(path, table):
 def main(argv):
     with open(os.path.join(ROOT, "demos", "expected.json")) as f:
         expected = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
-    doc_path, codes, runs = None, {}, DEFAULT_RUNS
-    while argv[:1] in (["--update"], ["--codes"], ["--runs"]):
-        if len(argv) < 2:
-            raise SystemExit("%s needs a file name" % argv[0])
-        if argv[0] == "--update":
-            doc_path = argv[1]
-        elif argv[0] == "--runs":
-            runs = argv[1]
-        else:
-            with open(argv[1]) as f:
-                codes = {name: int(code) for name, code in (line.split() for line in f if line.strip())}
-        argv = argv[2:]
-    names = argv or list(expected)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", required=True)
+    parser.add_argument("--codes")
+    parser.add_argument("--update")
+    parser.add_argument("--manifest", help="export a public summary after full validation")
+    parser.add_argument("names", nargs="*")
+    args = parser.parse_args(argv)
+    doc_path, runs, codes = args.update, args.runs, None
+    if args.codes:
+        codes = {}
+        with open(args.codes) as f:
+            for line in f:
+                name, code = line.split()
+                if name in codes:
+                    parser.error("duplicate exit status for " + name)
+                codes[name] = int(code)
+    names = args.names or list(expected)
+    if (doc_path or args.manifest) and (set(names) != set(expected) or codes is None):
+        parser.error("publishing results requires the complete suite and --codes")
+    manifest = {}
+    if len(names) != len(set(names)):
+        raise SystemExit("duplicate scenarios")
+    environment = None
     failed = 0
     for name in names:
         want = expected.get(name)
-        got = actual(name, runs)
         if want is None:
             print("FAIL  %-32s no expectation is written for it" % name)
             failed += 1
             continue
+        try:
+            got = actual(name, runs)
+        except (KeyError, ValueError, OSError, TypeError, IndexError) as error:
+            print("FAIL  %s invalid evidence: %s" % (name, error))
+            failed += 1
+            continue
         if got is None:
-            print("FAIL  %-32s has not been run (no runs/%s/results.json)" % (name, name))
+            print("FAIL  %-32s no results in %s" % (name, runs))
             failed += 1
             continue
         diffs = ["%s: expected %s, got %s" % (key, want[key], got[key])
                  for key in ("exit", "findings", "real_cuts", "confirmed") if want[key] != got[key]]
         if got["not_analysed"]:
             diffs.append("%d state(s) not analysed" % got["not_analysed"])
-        if name in codes and codes[name] != want["exit"]:
+        diffs.extend(got["errors"])
+        prov = got["provenance"]
+        fingerprint = (prov.get("engine"), prov.get("guest"))
+        if environment is None:
+            environment = fingerprint
+        if fingerprint != environment or not all(fingerprint):
+            diffs.append("unverified or mixed engine and guest inputs")
+        if got["ids"] != want.get("ids", []):
+            diffs.append("operation IDs differ")
+        for location in want.get("required", []):
+            if location not in got["locations"]:
+                diffs.append("missing expected rule and call range %s" % location)
+        if codes is not None and name not in codes:
+            diffs.append("missing recorded exit status")
+        elif codes is not None and codes[name] != want["exit"]:
             diffs.append("exit status of `blackout run`: expected %d, got %d" % (want["exit"], codes[name]))
         summary = "%d calls, %d states (%d distinct), %d pairs, %d finding(s), %d of them confirmed by %d real cut(s)" % (
             got["calls"], got["states"], got["distinct"], got["pairs"],
@@ -138,9 +177,23 @@ def main(argv):
                 print("      " + d)
         else:
             print("PASS  %-32s %s" % (name, summary))
+            if args.manifest:
+                if not manifest:
+                    manifest = {k: prov[k] for k in ("version", "commit", "dirty", "engine", "guest")}
+                    manifest["scenarios"] = {}
+                row = {k: got[k] for k in ("exit", "findings", "real_cuts", "confirmed",
+                                            "calls", "states", "distinct", "pairs")}
+                row["source_sha256"] = prov["scenario_sha256"]
+                row["files"] = prov["files"]
+                row["result_sha256"] = evidence.digest(os.path.join(runs, name, "results.json"))
+                manifest["scenarios"][name] = row
     print()
     print("%d of %d scenarios match their expectation." % (len(names) - failed, len(names)))
-    if doc_path:
+    if args.manifest and not failed:
+        with open(args.manifest, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+            f.write("\n")
+    if doc_path and not failed:
         update_doc(doc_path, markdown_table([n for n in names if n in expected], expected, runs))
         print("results table in %s rewritten" % doc_path)
     return 1 if failed else 0

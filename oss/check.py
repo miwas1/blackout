@@ -6,9 +6,10 @@ finding or come back clean, and sometimes of which class. It is written before a
 first run. This script reads the saved runs in runs/ and prints one line per rule. It boots
 nothing; oss/run.sh produces the runs.
 
-Usage: check.py [--markdown FILE] [scenario-name ...]     (default: every scenario predicted)
+Usage: check.py --runs DIR [--markdown FILE] [scenario-name ...]     (default: every scenario predicted)
 Exit status: 0 every prediction matched, 1 some did not or a run is missing.
 """
+import argparse
 import json
 import os
 import sys
@@ -16,8 +17,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def load_run(name):
-    path = os.path.join(ROOT, "runs", name, "results.json")
+sys.path.insert(0, ROOT)
+from scripts.verification import issues  # noqa: E402
+
+
+def load_run(path):
     if not os.path.isfile(path):
         return None
     with open(path) as f:
@@ -52,17 +56,36 @@ def judge(doc, rule, want):
 
 
 def main(argv):
-    md_path = None
-    if argv[:1] == ["--markdown"]:
-        md_path, argv = argv[1], argv[2:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", required=True)
+    parser.add_argument("--markdown")
+    parser.add_argument("names", nargs="*")
+    args = parser.parse_args(argv)
+    md_path = args.markdown
     with open(os.path.join(ROOT, "oss", "expected.json")) as f:
         expected = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
-    names = argv or list(expected)
+    names = args.names or list(expected)
+    invalid = False
     rows, bad = [], 0
     for name in names:
         want = expected.get(name)
-        doc = load_run(name)
+        path = os.path.join(args.runs, name, "results.json")
+        try:
+            doc = load_run(path) if want else None
+            if doc is not None:
+                problems = issues(doc, name, path, "oss")
+                actual = {r["name"] for r in doc["rule_templates"]}
+                if actual != set(want["rules"]):
+                    problems.append("rule set differs from predictions")
+                if problems:
+                    raise ValueError(", ".join(problems))
+        except (KeyError, OSError, ValueError, TypeError, IndexError) as error:
+            print("INVALID %s: %s" % (name, error))
+            invalid = True
+            bad += 1
+            continue
         if want is None or doc is None:
+            invalid = True
             print("MISSING  %s: %s" % (name, "no prediction" if want is None else "not run"))
             bad += 1
             continue
@@ -70,7 +93,7 @@ def main(argv):
         print("%s  (%s): %d calls, %d disk states, %d not analysed" % (
             name, want["project"], len(doc["calls"]), states, len(doc["not_analysed"])))
         known = set(want["rules"])
-        for rule in [r["name"] for r in doc["scenario"]["rules"]]:
+        for rule in want["rules"]:
             if rule not in known:
                 print("    NO PREDICTION for rule %r" % rule)
                 bad += 1
@@ -88,7 +111,9 @@ def main(argv):
     good = sum(1 for r in rows if r[4]["verdict"] == "as predicted")
     print()
     print("%d of %d rule predictions matched." % (good, total))
-    if md_path:
+    if md_path and not invalid:
+        if set(names) != set(expected):
+            raise SystemExit("Updating the table requires the full project set.")
         write_markdown(md_path, rows)
         print("results written to %s" % md_path)
     return 1 if bad else 0

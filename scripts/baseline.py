@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Fair baseline comparison on real QNX 8.0 guests (Rubric P3, P4, I1, I4).
+"""Exploratory host-timed comparison on real QNX 8.0 guests.
+
+Delays begin at an observed start marker on one SSH stream. Transport buffering
+means a requested delay cannot prove a particular mid-workload cut. Count the
+completion markers seen by the host, and report unknown phases as unknown.
+Use scripts/paired.py for comparisons at verified workload boundaries.
 
 Compares two credible existing workflows against Blackout on the same QNX 8.0
 x86_64 QEMU guest image, disk layout, setup, workload, recovery command, and rules:
@@ -29,14 +34,15 @@ Metrics (predefined before execution, per rubric):
   - Runtime:         Wall-clock seconds per scenario (median and range reported)
 
 Usage:
-  python3 scripts/baseline.py [--trials 5] [--out runs/baseline] [--demos | --oss | --all]
+  python3 scripts/baseline.py [--trials 5] [--out runs/baseline] [--group demos|oss|all]
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import random
-import shutil
+import select
+import tempfile
 import statistics
 import subprocess
 import sys
@@ -82,28 +88,48 @@ OSS_CASES = [
 ]
 
 
-def _plain_workload_script(scn):
-    """Uninstrumented QNX guest script: format, mount, setup, settle, then run workload WITHOUT libblackout.so."""
-    qmount = pipeline._sh_quote(scn.mount)
-    return "\n".join([
-        "export PATH=%s:$PATH" % GUEST_BIN,
-        "chmod +x %s/*" % GUEST_BIN,
-        "cd %s || exit 97" % GUEST_DIR,
-        "mkqnx6fs -q %s || exit 11" % disk.GUEST_FS_DEV,
-        "mount -t qnx6 %s %s || exit 12" % (disk.GUEST_FS_DEV, qmount),
-        "( %s ) > setup.out 2>&1 || exit 13" % (scn.setup or "true"),
-        "blackout-helper settle %s %s || exit 14" % (qmount, disk.GUEST_MARKER_DEV),
-        ": > run.out",
-        "echo '@@SETUP_DONE'",
-        "sh -c %s >> run.out 2>&1" % pipeline._sh_quote(scn.workload),
-        "echo '@@WORKLOAD_DONE '$?",
-        "",
-    ])
+def _observe(guest, scn, delay_s):
+    # No script copy, SSH handshake or follow-up read in the timing window.
+    marker = "@@BLACKOUT-" + os.urandom(12).hex()
+    command = "export PATH=%s:$PATH; cd %s || exit 97; echo %s; sh -c %s 2>&1; echo %s-rc=$?" % (
+        GUEST_BIN, GUEST_DIR, marker, pipeline._sh_quote(scn.workload), marker)
+    deadline = time.monotonic() + scn.timeout + 30
+    with subprocess.Popen(guest._ssh([command]), stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        try:
+            data = bytearray()
+            started = duration = None
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([proc.stdout], [], [], remaining)[0]:
+                    if started is None or delay_s is None:
+                        raise RuntimeError("workload control stream timed out")
+                    break
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
+                    raise RuntimeError("lost workload control stream")
+                data.extend(chunk)
+                if started is None and (marker + "\n").encode() in data:
+                    started = time.monotonic()
+                    if delay_s is not None:
+                        deadline = started + delay_s
+                if started is not None and (marker + "-rc=").encode() in data and data.endswith(b"\n"):
+                    duration = time.monotonic() - started
+                    if not data.endswith((marker + "-rc=0\n").encode()):
+                        raise RuntimeError("workload exited with a nonzero status")
+                    if delay_s is not None:
+                        time.sleep(max(0, deadline - time.monotonic()))
+                    break
+        finally:
+            guest.kill()
+            if proc.poll() is None:
+                proc.terminate()
+    output = bytes(data).split((marker + "\n").encode(), 1)[1].split(marker.encode(), 1)[0]
+    return output.decode("utf-8", "replace"), duration
 
 
 def _run_uninstrumented_cut(scn, work_dir, image, delay_s):
     """Boot QNX, wait until setup finishes, then SIGKILL QEMU after delay_s (or upon workload exit if delay_s is None)."""
-    shutil.rmtree(work_dir, ignore_errors=True)
     os.makedirs(work_dir)
     data = os.path.join(work_dir, "data.raw")
     disk.create(data, scn.disk_mib)
@@ -127,34 +153,7 @@ def _run_uninstrumented_cut(scn, work_dir, image, delay_s):
         rc, out = guest.run_script("setup.sh", setup_script)
         if rc != 0:
             raise RuntimeError("setup failed (%d): %s" % (rc, out.decode("utf-8", "replace")))
-        wl_script = "\n".join([
-            "export PATH=%s:$PATH" % GUEST_BIN,
-            "cd %s || exit 97" % GUEST_DIR,
-            "sh -c %s >> run.out 2>&1" % pipeline._sh_quote(scn.workload),
-            "echo '@@WL_DONE '$?",
-            "",
-        ])
-        t_wl0 = time.monotonic()
-        if delay_s is None:
-            # Wait for workload to finish, then immediately SIGKILL QEMU (no clean shutdown)
-            _wrc, _wout = guest.run_script("wl.sh", wl_script)
-            workload_duration = time.monotonic() - t_wl0
-            try:
-                guest.fetch(GUEST_DIR + "/run.out", os.path.join(work_dir, "run.out"))
-                with open(os.path.join(work_dir, "run.out"), "rb") as f:
-                    program_out = f.read().decode("utf-8", "replace")
-            except Exception:
-                pass
-        else:
-            # Start workload asynchronously, sleep delay_s, grab whatever stdout arrived, then SIGKILL QEMU
-            guest.start_script("wl.sh", wl_script)
-            if delay_s > 0:
-                time.sleep(delay_s)
-            try:
-                _frc, fout = guest.run("cat %s/run.out 2>/dev/null || true" % GUEST_DIR, timeout=10)
-                program_out = fout.decode("utf-8", "replace")
-            except Exception:
-                pass
+        program_out, workload_duration = _observe(guest, scn, delay_s)
     finally:
         guest.kill()
         pipeline._unlink_quiet(os.path.join(work_dir, "sys.qcow2"))
@@ -178,25 +177,30 @@ def _run_uninstrumented_cut(scn, work_dir, image, delay_s):
     seen_ack_keys = {(a["name"], a.get("id")) for a in acks}
     rule_failures = []
     if not rec_res["analysed"]:
-        rule_failures.append("not_analysed: " + rec_res.get("unanalysed_reason", ""))
+        raise RuntimeError(rec_res.get("unanalysed_reason", "missing recovery evidence"))
     else:
         for rule in expanded:
             if rule.after_ack and (rule.after_ack, rule.operation_id) not in seen_ack_keys:
                 continue
             outcome = rec_res["rules"].get(rule.name, {})
-            if not outcome.get("ok"):
+            if outcome.get("status") is None:
+                raise RuntimeError("missing check status")
+            if not outcome["ok"]:
                 rule_failures.append("%s: %s" % (rule.name, (outcome.get("output") or "").splitlines()[:1]))
         if scn.retry and scn.retry_rules:
             rres = rec_res.get("retry") or {}
             if not rres.get("analysed"):
-                rule_failures.append("retry_not_analysed")
+                raise RuntimeError("missing retry evidence")
             else:
                 for rr in scn.retry_rules:
                     ro = rres.get("rules", {}).get(rr.name, {})
-                    if not ro.get("ok"):
+                    if ro.get("status") is None:
+                        raise RuntimeError("missing retry outcome")
+                    if not ro["ok"]:
                         rule_failures.append("retry %s" % rr.name)
     return {
         "delay_s": delay_s,
+        "completion_observed": workload_duration is not None,
         "workload_duration_s": workload_duration,
         "health_ok": health_ok,
         "analysed": rec_res["analysed"],
@@ -208,12 +212,16 @@ def _run_uninstrumented_cut(scn, work_dir, image, delay_s):
 
 
 def run_blackout_timed(yml_path, out_dir):
-    shutil.rmtree(out_dir, ignore_errors=True)
     t0 = time.monotonic()
     proc = subprocess.run([BLACKOUT, "run", yml_path, "--out", out_dir, "-j", "4"],
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     dt = time.monotonic() - t0
-    doc = json.load(open(os.path.join(out_dir, "results.json")))
+    if proc.returncode not in (0, 1):
+        raise RuntimeError(proc.stdout.decode("utf-8", "replace")[-500:])
+    with open(os.path.join(out_dir, "results.json")) as f:
+        doc = json.load(f)
+    if doc["incomplete"] or doc["not_analysed"]:
+        raise RuntimeError("incomplete Blackout evidence")
     return {
         "exit": proc.returncode,
         "time_s": round(dt, 2),
@@ -272,8 +280,11 @@ def main():
 
     image = GuestImage.locate()
     rng = random.Random(SEED)
-    args.out = os.path.abspath(args.out)
+    if args.trials < 1:
+        ap.error("--trials must be positive")
     os.makedirs(args.out, exist_ok=True)
+    args.out = tempfile.mkdtemp(prefix="campaign-", dir=os.path.abspath(args.out))
+    print("Campaign", args.out, flush=True)
     records = []
 
     for yml_rel, known_defective, group in cases:
@@ -286,11 +297,11 @@ def main():
         t_a0 = time.monotonic()
         t0_res = _run_uninstrumented_cut(scn, os.path.join(args.out, scn.name, "trial-0"), image, delay_s=None)
         dt_a = time.monotonic() - t_a0
-        wl_s = max(0.05, t0_res["workload_duration_s"] or 0.5)
+        wl_s = t0_res["workload_duration_s"]
 
-        # Trials 1..N-1: seeded random-delay mid-workload SIGKILLs for Baseline B (parallel -j 4,
+        # Trials 1..N-1: seeded host-delay SIGKILLs for Baseline B (parallel -j 4,
         # matching Blackout's -j 4 concurrency for a fair wall-clock comparison)
-        delays = [round(rng.uniform(0.0, min(wl_s * 1.1, 1.5)), 3) for _ in range(1, args.trials)]
+        delays = [rng.uniform(0.0, wl_s) for _ in range(1, args.trials)]
         t_b_extra0 = time.monotonic()
         with ThreadPoolExecutor(max_workers=4) as pool:
             extra_trials = list(pool.map(
@@ -298,6 +309,8 @@ def main():
                     scn, os.path.join(args.out, scn.name, "trial-%d" % pair[0]), image, delay_s=pair[1]),
                 enumerate(delays, 1)))
         trials = [t0_res] + extra_trials
+        print("  observed completion before termination in %d/%d trials" % (
+            sum(t["completion_observed"] for t in trials), len(trials)), flush=True)
         dt_b = dt_a + (time.monotonic() - t_b_extra0)
 
         # Blackout run on the exact same scenario

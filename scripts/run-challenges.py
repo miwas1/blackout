@@ -9,10 +9,10 @@ Exercises four critical correctness and boundary cases on live QNX 8.0 QEMU gues
 """
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLACKOUT = os.path.join(ROOT, "bin", "blackout")
@@ -21,7 +21,6 @@ OUT_BASE = os.path.join(ROOT, "runs", "challenges")
 
 def run_case(yml, name, confirm=False):
     out_dir = os.path.join(OUT_BASE, name)
-    shutil.rmtree(out_dir, ignore_errors=True)
     cmd = [BLACKOUT, "run", os.path.join(ROOT, yml), "--out", out_dir, "-j", "4"]
     if confirm:
         cmd.append("--confirm")
@@ -34,7 +33,10 @@ def run_case(yml, name, confirm=False):
 
 
 def main():
+    global OUT_BASE
     os.makedirs(OUT_BASE, exist_ok=True)
+    OUT_BASE = tempfile.mkdtemp(prefix="campaign-", dir=OUT_BASE)
+    print("Campaign", OUT_BASE, flush=True)
     failures = []
     summary = []
 

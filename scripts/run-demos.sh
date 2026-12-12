@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Run every demo scenario on a real QNX 8.0 guest and print one line per scenario,
+# Run the meter and gateway demos plus optional SQLite on a real QNX 8.0 guest and print one line per scenario,
 # then confirm the findings with real power cuts and write the comparison pages.
-# Every number quoted in the README comes from this script's output and the reports it
-# leaves in runs/. Needs: make (target binaries), scripts/build-guest.sh (guest image).
+# For all 15 scenarios, use scripts/validate.sh.
 cd "$(dirname "$0")/.." || exit 1
 . "${QNX_BASE:-$HOME/qnx800}/qnxsdp-env.sh" >/dev/null
 make -s || exit 1
@@ -23,12 +22,15 @@ fi
 mkdir -p runs
 status=0
 run_root=$(mktemp -d runs/demos-XXXXXX) || exit 1
+names=()
 for entry in $scenarios; do
     scenario="${entry%:*}"
     expected="${entry##*:}"
     name=$(sed -n 's/^name:[[:space:]]*//p' "$scenario")
     ./bin/blackout run "$scenario" --out "$run_root/$name" --confirm >/dev/null 2>"$run_root/demo.err"
     code=$?
+    names+=("$name")
+    echo "$name $code" >> "$run_root/validate.codes"
     if [ "$code" -eq 2 ]; then
         cat "$run_root/demo.err"
         status=2
@@ -60,6 +62,7 @@ if cuts:
 PY2
 done
 
+python3 scripts/validate.py --runs "$run_root" --codes "$run_root/validate.codes" "${names[@]}" || exit 1
 # Before-and-after pages for the two demos that have a buggy and a fixed build.
 ./bin/blackout compare "$run_root/prepaid-meter-recharge" "$run_root/prepaid-meter-recharge-fixed"
 ./bin/blackout compare "$run_root/gateway-config-update" "$run_root/gateway-config-update-fixed"
