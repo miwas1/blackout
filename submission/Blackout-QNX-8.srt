@@ -1,0 +1,115 @@
+1
+00:00:00,380 --> 00:00:04,818
+The gateway says the update worked. Then the power goes out.
+
+2
+00:00:04,978 --> 00:00:09,932
+It boots with the new server address and the old credentials. How will it reconnect?
+
+3
+00:00:11,047 --> 00:00:15,717
+Blackout is a Linux tool for developers testing power loss on QNX 8.
+
+4
+00:00:15,877 --> 00:00:20,605
+Give it an updater, its recovery command, and the promises your software makes.
+
+5
+00:00:21,755 --> 00:00:25,624
+Our first rule is simple. The two files must always agree.
+
+6
+00:00:25,784 --> 00:00:30,608
+Once the gateway reports success, both files must also contain version two.
+
+7
+00:00:31,755 --> 00:00:34,426
+Let's run the buggy build with live confirmation.
+
+8
+00:00:34,586 --> 00:00:40,816
+Inside QNX, a tracing library records file operations. The host logs disk writes.
+
+9
+00:00:40,976 --> 00:00:46,575
+Blackout rebuilds seven distinct disks, then boots a fresh guest on each one.
+
+10
+00:00:46,735 --> 00:00:52,576
+It also kills the running virtual machine at selected boundaries and tests what actually survived.
+
+11
+00:00:53,713 --> 00:00:58,916
+Three findings point to two broken promises. Select call seven on the timeline.
+
+12
+00:00:59,076 --> 00:01:04,333
+The first file has been renamed. Syncing the second temporary file makes that first rename durable.
+
+13
+00:01:04,493 --> 00:01:09,970
+The second rename is still one call away. Both individual files are valid. The pair is broken.
+
+14
+00:01:11,088 --> 00:01:16,951
+Replay call seven and check the files directly on QNX, before application recovery.
+
+15
+00:01:17,111 --> 00:01:23,198
+There's the mismatch. Network version two. Credentials version one. The consistency check fails.
+
+16
+00:01:24,338 --> 00:01:30,012
+Now cut power immediately after call eight. The gateway has already reported success.
+
+17
+00:01:30,172 --> 00:01:33,879
+Recovery finishes, but the old credentials are still there.
+
+18
+00:01:35,005 --> 00:01:39,952
+Repeat at the very same call, this time waiting for a periodic snapshot.
+
+19
+00:01:40,112 --> 00:01:46,551
+Both files survive at version two. Timing changes the outcome, even after the same success message.
+
+20
+00:01:47,672 --> 00:01:53,220
+Here's the fix. Use the QNX Power Safe snapshot hold around both writes.
+
+21
+00:01:53,380 --> 00:01:57,887
+Release the hold, sync the directory, and only then report success.
+
+22
+00:01:59,005 --> 00:02:02,449
+Run the fixed updater. The intermediate writes are under the hold.
+
+23
+00:02:02,609 --> 00:02:06,475
+Only two distinct disk images remain. Both rules pass.
+
+24
+00:02:07,588 --> 00:02:12,932
+The regression gate accepts the fix. Reverse the comparison, and it blocks the old build.
+
+25
+00:02:13,092 --> 00:02:20,091
+Blackout also flags incomplete evidence, so an unobserved snapshot release cannot silently pass.
+
+26
+00:02:21,213 --> 00:02:30,824
+In an earlier sweep of fifteen controlled scenarios, all 330 interrupted guests passed filesystem, mount and recovery checks.
+
+27
+00:02:30,984 --> 00:02:38,297
+Application rules caught failures on 49 of those same boots. Ten depended on knowing what the program had promised.
+
+28
+00:02:39,422 --> 00:02:43,925
+Try the gateway codelab, then write a rule for your own updater.
+
+29
+00:02:44,085 --> 00:02:46,906
+Blackout. Check what survives after success.

@@ -1,13 +1,13 @@
 # QNX Global Hackathon: what the official pages say
 
-Rechecked on 10 December 2026 against the official rules and all four organizer updates.
+Official rules checked on 11 December 2026. Earlier organizer notes were reviewed on 10 December.
 Use the submission draft for the Devpost fields and the status table below for final checks.
 [Submission draft](SUBMISSION.md) · [Devpost updates](https://qnx.devpost.com/updates)
 
 | Page | URL | Copy dated |
 | --- | --- | --- |
 | Overview | https://qnx.devpost.com/ | 10 Dec 2026 |
-| Rules | https://qnx.devpost.com/rules | 10 Dec 2026 |
+| Rules | https://qnx.devpost.com/rules | 11 Dec 2026 |
 | Resources | https://qnx.devpost.com/resources | 10 Dec 2026 |
 | QNX Development License Agreement (Non-Commercial) v7 | https://www.qnx.com/download/feature.html?programid=51624 | 10 Dec 2026 |
 
@@ -123,7 +123,7 @@ brief's rule against such comparisons stands regardless, as the stricter positio
 
 ## Where the submission stands
 
-Checked against the organizer updates and rules on 10 December 2026.
+The rules were rechecked on 11 December 2026.
 
 | Requirement | Status |
 | --- | --- |
@@ -131,10 +131,10 @@ Checked against the organizer updates and rules on 10 December 2026.
 | QNX 8.0 build and run instructions | The quick start lists QNX SDP, the x86_64 QEMU target, and the `qcc` toolchain. [README](../README.md#quick-start) |
 | Working QNX evidence | QNX builds, fresh guest boots, live cuts, and application checks have reproducible commands and a file-by-file evidence map. [Validation](VALIDATION.md) · [QNX usage](QNX_USAGE.md) |
 | English project description | Prepared in the submission draft with links to the QNX-specific mechanisms and output. [Submission draft](SUBMISSION.md) |
-| Demo video under three minutes | **Pending.** Record an English demo (<3:00, target 2:45), upload to YouTube with **Public** visibility, verify playback while signed out, and enter the URL in Devpost. |
+| Demo video under three minutes | The new local English demo runs 2:49. Upload it to YouTube with **Public** visibility, verify playback while signed out and enter the URL in Devpost. |
 | Category and team | Select Developer Tooling & Host Tools on Devpost. Check accepted invitations and representation in Manage Team if entering as a team. |
 
-Bonus prizes:
+A project can win one overall prize, one bonus and one community choice prize.
 
 - **Best use of QNX-specific Technologies** needs no separate entry. What we would point to:
   the Power-Safe snapshot model, the snapshot hold devctl (tracked by the interposer and used
