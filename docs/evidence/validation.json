@@ -1,0 +1,294 @@
+{
+  "version": "0.1.0",
+  "commit": "ee92e6678c8e08e3ec2c1b2a2b3306e0580355b2",
+  "dirty": true,
+  "engine": {
+    "__init__.py": "71a0f7d60968c1a9ef80613957080509f11e46e3cf023ac419a8cc0094e5ee58",
+    "__main__.py": "13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e",
+    "cli.py": "84d6a7d072924b4d7452b230f16d0eda08032c0e7abbdc806774488f9c872260",
+    "disk.py": "c8a765bb9ed5fcdd2260b94bc4a5cf9826647729a163ab0759ced63c92cea61e",
+    "evidence.py": "d9c02770567fd6b1ce57ebed5032bd8c7270574dce15a24056eac4729e6f662f",
+    "explain.py": "78a3178979c45a61af57332dc31eef4c61b6d8401a6481258b6dfcfce64df590",
+    "guest.py": "1356a334f994ecf796b978aad23b82b8afb3ff71e6359e671d9d7e4443d3e8aa",
+    "model.py": "1544381005954304c1464d7c1eec704701f8f943226201a7aff88a31b7e21fba",
+    "pipeline.py": "0ce12691aac570f6c9dd86545329b704006cd9100697face6848fef1badf3186",
+    "report.py": "b093aedbb4a8d919017871fd09e9f28918d78c2bbf699847a98fae2bac7cddf3",
+    "scenario.py": "c4ed687e558a2907fc0cc975efe5e075f3a704ac8d8c8c240dcc4ec96f0a710d",
+    "trace.py": "fe9f29bd4b3238b5be360a35372030a6e1a3c88768d7fb39b5fb073d7026a06b",
+    "wlog.py": "fde816f1ea6c647db141c333b45fbfcfc1d6c1209ea9ead3705dd5789e010a53"
+  },
+  "guest": {
+    "blackout-helper": "4faf79407078f5aa346674907b28006087aa5786a78714b9d67ac17bc8908230",
+    "disk": "ede93d28ac696794e66f22bd1eee45d85a55a27988aa34b130b7cb1b5234b681",
+    "ifs": "5f3c9e1f822788006910d32ae2ee65dc25e83fcd020cfda6100bf4f67014d690",
+    "libblackout.so": "20709aed8ec6b4aede5970ffbbef07e2496d775f692d38d4400a8c9ab7652722",
+    "mkqnx6fs": "451e2c5bb52e2a0fe7e80fcee8d3b0803855c936fa9cc6d3c9daa29b86c285e1"
+  },
+  "scenarios": {
+    "prepaid-meter-recharge": {
+      "exit": 1,
+      "findings": {
+        "own-sync gap": 1,
+        "acknowledged but not durable": 2,
+        "retry failed": 6,
+        "timer gap": 2
+      },
+      "real_cuts": 5,
+      "confirmed": 5,
+      "calls": 5,
+      "states": 6,
+      "distinct": 4,
+      "pairs": 10,
+      "source_sha256": "b50f555c78c5024ee00533387da84b4d0f0130df4caa5e126cc666bd9f48531b",
+      "files": {
+        "meterctl": "4a0f5c3cdf9299e1b27a2792f3243f542691dece8cbccf5fcb00374eee230687",
+        "meterd": "cda64d2cfdfb07dbf2a562a2a06e8842569c8cfbe828945e6da10251b54f5b33"
+      },
+      "result_sha256": "17fc28c2ee13df86f0c9808dc21c09329ef056892dfcb60d980f2ec843c15d85"
+    },
+    "prepaid-meter-recharge-fixed": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 7,
+      "states": 8,
+      "distinct": 7,
+      "pairs": 24,
+      "source_sha256": "4a9a8f30565bd8997440b149f2af8eb1e6cb31372a441d2fee7e50d6de283961",
+      "files": {
+        "meterctl": "4a0f5c3cdf9299e1b27a2792f3243f542691dece8cbccf5fcb00374eee230687",
+        "meterd": "6c598e35acd10fd3e6d521aae2938b3eb39ec245472b892907428c40e193234b"
+      },
+      "result_sha256": "f49c8a90eac0a6fe2151ba2bd4a62f3ccaa9bdb448092eda7fca4c861dbed603"
+    },
+    "gateway-config-update": {
+      "exit": 1,
+      "findings": {
+        "own-sync gap": 1,
+        "acknowledged but not durable": 1,
+        "timer gap": 1
+      },
+      "real_cuts": 3,
+      "confirmed": 3,
+      "calls": 8,
+      "states": 9,
+      "distinct": 7,
+      "pairs": 19,
+      "source_sha256": "fddd806e8ff6104bb290a380072e4530dd86d1623d0bae768c1a2b7aba924663",
+      "files": {
+        "cfgcheck": "ea5dda73d7abedd08252469d0d928c4d2cbc2fa6432e35ed3362ef41400a5cd4",
+        "cfgupd": "41272fb79a40d913abe069f109d73a45a682b4e07a70b3bec369e6d0c7b9fa6e"
+      },
+      "result_sha256": "1b8621e73a70a2c0d4cc990b79cd35086928c3a47af7613d7a805f46ff047119"
+    },
+    "gateway-config-update-fixed": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 5,
+      "states": 3,
+      "distinct": 2,
+      "pairs": 7,
+      "source_sha256": "380555eb309b813462be0a1fcc0f0260d31303f1b0743e09b05b58c6b36ba751",
+      "files": {
+        "cfgcheck": "ea5dda73d7abedd08252469d0d928c4d2cbc2fa6432e35ed3362ef41400a5cd4",
+        "cfgupd": "2e5c64191d1d6676831ef09ceb9f1b41668dcd8c5c46cc7349e94daed2e18663"
+      },
+      "result_sha256": "8b86d6a77672f35ef23ba49f8802e24012ab4e444c8169a50d4dd0d8abd89de9"
+    },
+    "sqlite-ledger-sync-off": {
+      "exit": 1,
+      "findings": {
+        "acknowledged but not durable": 2
+      },
+      "real_cuts": 2,
+      "confirmed": 2,
+      "calls": 16,
+      "states": 17,
+      "distinct": 16,
+      "pairs": 153,
+      "source_sha256": "c0217bf19c131d9016d6e8277bfe8d3ab6f2f97ecc8f29416f11bb51e01bbb6b",
+      "files": {
+        "ledger": "abc2e88fd996a9f2998d48ff6d4696447d4cc2f68fa38f5653a505e4b58ef50a"
+      },
+      "result_sha256": "b914b6bddd816247341c3f8d3e3cbb94c8fef6352a1b954c44cc1da8fa3fa661"
+    },
+    "sqlite-ledger-sync-full": {
+      "exit": 1,
+      "findings": {
+        "acknowledged but not durable": 1
+      },
+      "real_cuts": 1,
+      "confirmed": 1,
+      "calls": 17,
+      "states": 18,
+      "distinct": 16,
+      "pairs": 139,
+      "source_sha256": "5f86930c79130da6423dabe71c22b1824dbd339de08d080bafd01c8112c6489d",
+      "files": {
+        "ledger": "abc2e88fd996a9f2998d48ff6d4696447d4cc2f68fa38f5653a505e4b58ef50a"
+      },
+      "result_sha256": "cacef52bcfc8677d22330697885605e919ceeece4fb25fd375a89e36c2219f72"
+    },
+    "sqlite-ledger-sync-extra": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 18,
+      "states": 19,
+      "distinct": 16,
+      "pairs": 140,
+      "source_sha256": "bf5cb9a494ea7cae5d5e028eaf82ccdd72d8d1cc78892640edf6d40ba1beb5df",
+      "files": {
+        "ledger": "abc2e88fd996a9f2998d48ff6d4696447d4cc2f68fa38f5653a505e4b58ef50a"
+      },
+      "result_sha256": "0e831e1579b66c450517507df0d53cb8fad9886c8e2cb90ef0f4ff4ff829ff70"
+    },
+    "infotainment-app-update": {
+      "exit": 1,
+      "findings": {
+        "own-sync gap": 1,
+        "acknowledged but not durable": 2,
+        "timer gap": 2
+      },
+      "real_cuts": 5,
+      "confirmed": 5,
+      "calls": 11,
+      "states": 12,
+      "distinct": 11,
+      "pairs": 42,
+      "source_sha256": "9b0af025ffe6718ec84df4724384caa8e384df74d0ac7922a48cac9e925dcc3c",
+      "files": {
+        "applaunch": "af41c05b7269e4023413429c7c65bb86d87a78fb7a4c47d8bf6b1235d4c0d6ae",
+        "appupd": "747852f38b3713869469a217b2c4fd13b119c14e84437c2a93577d812f406dce"
+      },
+      "result_sha256": "5cf489770d24aa80a818a5f5f9716458d93bffd1019a3da23bb643e7071df8a4"
+    },
+    "infotainment-app-update-fixed": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 16,
+      "states": 17,
+      "distinct": 12,
+      "pairs": 36,
+      "source_sha256": "d2fb20d7b0b1d7496b987b80264e1eb7e3a6e6310e8cb1a2ce532f708cd5c7a7",
+      "files": {
+        "applaunch": "af41c05b7269e4023413429c7c65bb86d87a78fb7a4c47d8bf6b1235d4c0d6ae",
+        "appupd": "1fcbac6570091142de9ab2ddda07ccf2f9908925dd516ffcfa3b104e6505e92a"
+      },
+      "result_sha256": "591b82600956eb1f7cfd73b5378a39e83b078e56c9c7c037a893e796a08615ab"
+    },
+    "diagnostic-log-rotation": {
+      "exit": 1,
+      "findings": {
+        "own-sync gap": 1,
+        "acknowledged but not durable": 3,
+        "timer gap": 2
+      },
+      "real_cuts": 3,
+      "confirmed": 6,
+      "calls": 10,
+      "states": 11,
+      "distinct": 7,
+      "pairs": 23,
+      "source_sha256": "218cf5ed046e192fc1aedd7d504e24dbc64182e85acada50757b9fa9e843538b",
+      "files": {
+        "diaglog": "202664ece416b3836fc310d2e15543f6e79dd836dafdbc4c7465b5e99edfa581",
+        "diagread": "92d96ce704ebe9f116307c49f330fbe199cd68aa465a1c68783a5d68df7028ab"
+      },
+      "result_sha256": "2b92a7b36ecebb9c0aec1613fddfc83e28c45b25d1d467f3f2aaaabe42cff6f9"
+    },
+    "diagnostic-log-rotation-fixed": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 11,
+      "states": 12,
+      "distinct": 8,
+      "pairs": 27,
+      "source_sha256": "057349e66f22235d568f3ce37576c49eebba6571b6db6baf0ee01f20d36e5486",
+      "files": {
+        "diaglog": "199e6504944aa12abd5c8603373ecca67fde4d4f73c99232da689a98462a5f4a",
+        "diagread": "92d96ce704ebe9f116307c49f330fbe199cd68aa465a1c68783a5d68df7028ab"
+      },
+      "result_sha256": "ebe61143f7cf03b16a2b58deb8392f957b8263f7d362bfac11191cd49c149af6"
+    },
+    "telemetry-queue": {
+      "exit": 1,
+      "findings": {
+        "acknowledged but not durable": 5,
+        "timer gap": 2
+      },
+      "real_cuts": 4,
+      "confirmed": 7,
+      "calls": 10,
+      "states": 11,
+      "distinct": 7,
+      "pairs": 19,
+      "source_sha256": "bea10874647d50eda6d52383c7aa9b15883ce160099a4da523011158c6e380a5",
+      "files": {
+        "tqcheck": "3378f45ca46f6de78cc47f9fe5d8064db0e3a9c7f4c6a252fa6eebe8aa137c2c",
+        "tqueue": "fceab85edb9c3cfd3b32885f37407df1b36f83c5dde76a9d57b242708d595062"
+      },
+      "result_sha256": "aca79cc9af499373f0442c537185a9a760d9ff90aa08f7a1d3e6a82b07fc0d9e"
+    },
+    "telemetry-queue-fixed": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 8,
+      "states": 9,
+      "distinct": 7,
+      "pairs": 19,
+      "source_sha256": "8fbeec8ee83c131741495ac32dc21f72ba321df506eb63202dfeadb59059556d",
+      "files": {
+        "tqcheck": "3378f45ca46f6de78cc47f9fe5d8064db0e3a9c7f4c6a252fa6eebe8aa137c2c",
+        "tqueue": "ce6b43d16fa2324b8d48c5f2f5e11f4202f12d8082819372fda4efa7c12508e5"
+      },
+      "result_sha256": "7c7e6aaa33bbef98ba7f26b58b9604934f09dfc9ba3851e05ea0a21f703d4eb8"
+    },
+    "alarm-audit-trail": {
+      "exit": 1,
+      "findings": {
+        "own-sync gap": 1,
+        "acknowledged but not durable": 1,
+        "timer gap": 1
+      },
+      "real_cuts": 2,
+      "confirmed": 3,
+      "calls": 4,
+      "states": 5,
+      "distinct": 3,
+      "pairs": 7,
+      "source_sha256": "b0b7c095bd2093779ef11dac52efcd9876e1d38c5fdfc39445160952c76f3802",
+      "files": {
+        "alarmcheck": "79d2349f9c21adeca08a9205617c9224c25b0c06810b387ffb62f8b9abc2a127",
+        "alarmd": "4c8e6a8d8bbd9205f013485edf9f6c1f691f773105e2bf406357760044b96ff7"
+      },
+      "result_sha256": "60fa7429c8ddc50acf1b5b913e47f21a1e4ae3a3746c816a656de0bdecb6f892"
+    },
+    "alarm-audit-trail-fixed": {
+      "exit": 0,
+      "findings": {},
+      "real_cuts": 0,
+      "confirmed": 0,
+      "calls": 4,
+      "states": 5,
+      "distinct": 3,
+      "pairs": 7,
+      "source_sha256": "d561ea7585e442310d5d0297f63b94ee12d1f14592f1316c4400c32d51d00bce",
+      "files": {
+        "alarmcheck": "79d2349f9c21adeca08a9205617c9224c25b0c06810b387ffb62f8b9abc2a127",
+        "alarmd": "612469afbc6bf5699c0d81df64b70cffc51acf5685d1204a74693db177418abb"
+      },
+      "result_sha256": "8c61286862a977782846a835cca95b62d226ddc2c053da09957370a254f937f9"
+    }
+  }
+}

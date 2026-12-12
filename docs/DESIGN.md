@@ -49,7 +49,7 @@ Findings:
 
 | Class | When | Certain? |
 | --- | --- | --- |
-| Own-sync gap | A plain rule fails on D(k) and call k is an own sync. | Yes. Any cut from call k up to the next own sync comes back to it unless the timer fired later. |
+| Own-sync gap | A plain rule fails on D(k) and call k is an own sync. | The program made it durable. A later timer snapshot can still change the outcome. |
 | Acknowledged but not durable | An `after_ack` rule fails on a D(k) it applies to. | Yes when k is s(t) or a later own sync; otherwise it needs the timer. |
 | Timer gap | A plain rule fails on D(k) and call k is not an own sync. | No. The periodic snapshot has to land after call k. |
 
@@ -94,8 +94,8 @@ longer than the filesystem's documented 10-second snapshot period.
 
 The outcome is compared with the rebuilt states the model allows at that point. It matches
 "exactly" when the recovery command and every check printed the same text, and "by verdict"
-when only pass and fail agree. A finding is confirmed when the cut came back to the state the
-finding names. An acknowledgment finding also requires evidence of the relevant
+when only pass and fail agree. A confirmation requires a compatible outcome for the named candidate. Multiple disk
+images can have identical output. There is no comparison of raw live disk bytes. An acknowledgment finding also requires evidence of the relevant
 acknowledgment in the live trace. If it requires a snapshot after an earlier call S,
 the interposer pauses before S+1. The guest helper queries the Power-Safe dirty flag using
 `DCMD_FSYS_FILE_FLAGS` and releases the pause once the filesystem is clean. The workload
@@ -107,6 +107,12 @@ interposer with snapshot forcing disabled, and kills QEMU at a selected recovery
 guest runs recovery again on the interrupted disk. Blackout checks plain rules and obligations
 from acknowledgments seen by the selected workload cut. Each trial keeps its interrupted
 disk for replay. The command probes one second-cut point at a time.
+
+Before attaching a cut, the host compares operation types, paths, successful write
+lengths, sync flags and hold transitions through the selected boundary. Marker and
+process IDs can differ. The capture cannot prove coverage of untraced calls. A trace
+with no changes or with unresolved held writes at exit is incomplete. In particular,
+QNX can release a descriptor hold at process exit without the interposer seeing a close.
 
 ### Other commands
 
@@ -181,7 +187,7 @@ every scenario, cuts the power for every finding that has a cut, and has
 `scripts/sweep.py` checks the model where it reports nothing as well. For a saved run it makes
 a real power cut after every call, once at once and once after the snapshot period has passed,
 and checks that each outcome is one of the states the model allows for a cut at that point. It
-loops over `blackout cut` on a copy of the run in `runs/sweep/`.
+loops over `blackout cut` on a copy of the run in its own sweep directory. Use a new `--out` path for different campaigns.
 
 [VALIDATION.md](VALIDATION.md) describes the use cases and holds both results tables, which
 `validate.py --update` and `sweep.py --update` write.
