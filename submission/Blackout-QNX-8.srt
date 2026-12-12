@@ -1,115 +1,115 @@
 1
-00:00:00,380 --> 00:00:04,879
+00:00:00,300 --> 00:00:04,068
 The gateway says the update worked. Then the power goes out.
 
 2
-00:00:05,039 --> 00:00:10,051
+00:00:04,168 --> 00:00:09,407
 It boots with the new server address and the old credentials. How will it reconnect?
 
 3
-00:00:11,172 --> 00:00:15,904
+00:00:10,258 --> 00:00:15,192
 Blackout is a Linux tool for developers testing power loss on QNX 8.
 
 4
-00:00:16,064 --> 00:00:20,856
+00:00:15,292 --> 00:00:20,274
 Give it an updater, its recovery command, and the promises your software makes.
 
 5
-00:00:22,005 --> 00:00:25,929
+00:00:21,133 --> 00:00:25,631
 Our first rule is simple. The two files must always agree.
 
 6
-00:00:26,089 --> 00:00:30,987
+00:00:25,731 --> 00:00:30,876
 Once the gateway reports success, both files must also contain version two.
 
 7
-00:00:32,130 --> 00:00:34,837
+00:00:31,717 --> 00:00:34,522
 Let's run the buggy build with live confirmation.
 
 8
-00:00:34,997 --> 00:00:41,311
+00:00:34,622 --> 00:00:41,176
 Inside QNX, a tracing library records file operations. The host logs disk writes.
 
 9
-00:00:41,471 --> 00:00:47,152
+00:00:41,276 --> 00:00:46,368
 Blackout rebuilds seven distinct disks, then boots a fresh guest on each one.
 
 10
-00:00:47,312 --> 00:00:53,226
+00:00:46,468 --> 00:00:52,066
 It also kills the running virtual machine at selected boundaries and tests what actually survived.
 
 11
-00:00:54,338 --> 00:00:59,614
+00:00:52,925 --> 00:00:58,218
 Three findings point to two broken promises. Select call seven on the timeline.
 
 12
-00:00:59,774 --> 00:01:05,110
+00:00:58,318 --> 00:01:04,592
 The first file has been renamed. Syncing the second temporary file makes that first rename durable.
 
 13
-00:01:05,270 --> 00:01:10,833
+00:01:04,692 --> 00:01:11,467
 The second rename is still one call away. Both individual files are valid. The pair is broken.
 
 14
-00:01:11,963 --> 00:01:17,908
+00:01:12,300 --> 00:01:17,924
 Replay call seven and check the files directly on QNX, before application recovery.
 
 15
-00:01:18,068 --> 00:01:24,245
-There's the mismatch. Network version two. Credentials version one. The consistency check fails.
+00:01:18,024 --> 00:01:24,811
+There's the mismatch: network at version two, credentials at version one. The consistency check fails.
 
 16
-00:01:25,380 --> 00:01:31,128
+00:01:25,675 --> 00:01:31,234
 Now cut power immediately after call eight. The gateway has already reported success.
 
 17
-00:01:31,288 --> 00:01:35,053
+00:01:31,334 --> 00:01:35,171
 Recovery finishes, but the old credentials are still there.
 
 18
-00:01:36,172 --> 00:01:41,179
+00:01:36,008 --> 00:01:41,005
 Repeat at the very same call, this time waiting for a periodic snapshot.
 
 19
-00:01:41,339 --> 00:01:47,871
+00:01:41,105 --> 00:01:47,793
 Both files survive at version two. Timing changes the outcome, even after the same success message.
 
 20
-00:01:49,005 --> 00:01:54,642
-Here's the fix. Use the QNX Power Safe snapshot hold around both writes.
+00:01:48,633 --> 00:01:54,439
+Here's the fix: write both files under one QNX Power Safe snapshot hold.
 
 21
-00:01:54,802 --> 00:01:59,372
+00:01:54,539 --> 00:01:59,545
 Release the hold, sync the directory, and only then report success.
 
 22
-00:02:00,505 --> 00:02:03,995
+00:02:00,383 --> 00:02:04,351
 Run the fixed updater. The intermediate writes are under the hold.
 
 23
-00:02:04,155 --> 00:02:08,074
+00:02:04,451 --> 00:02:08,631
 Only two distinct disk images remain. Both rules pass.
 
 24
-00:02:09,213 --> 00:02:14,627
+00:02:09,467 --> 00:02:15,127
 The regression gate accepts the fix. Reverse the comparison, and it blocks the old build.
 
 25
-00:02:14,787 --> 00:02:21,879
+00:02:15,227 --> 00:02:22,282
 Blackout also flags incomplete evidence, so an unobserved snapshot release cannot silently pass.
 
 26
-00:02:23,005 --> 00:02:31,130
+00:02:23,133 --> 00:02:32,070
 In an earlier sweep of fifteen controlled scenarios, the program's own recovery succeeded on all 330 interrupted guests.
 
 27
-00:02:31,290 --> 00:02:38,287
+00:02:32,170 --> 00:02:39,776
 Application rules still failed on 49 of them. Ten failed only because the program had already reported success.
 
 28
-00:02:39,422 --> 00:02:43,991
+00:02:40,633 --> 00:02:44,748
 Try the gateway codelab, then write a rule for your own updater.
 
 29
-00:02:44,151 --> 00:02:47,014
+00:02:44,848 --> 00:02:48,244
 Blackout. Check what survives after success.

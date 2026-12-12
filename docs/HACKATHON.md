@@ -131,7 +131,7 @@ The rules were rechecked on 11 December 2026.
 | QNX 8.0 build and run instructions | The quick start lists QNX SDP, the x86_64 QEMU target, and the `qcc` toolchain. [README](../README.md#quick-start) |
 | Working QNX evidence | QNX builds, fresh guest boots, live cuts, and application checks have reproducible commands and a file-by-file evidence map. [Validation](VALIDATION.md) · [QNX usage](QNX_USAGE.md) |
 | English project description | Prepared in the submission draft with links to the QNX-specific mechanisms and output. [Submission draft](SUBMISSION.md) |
-| Demo video under three minutes | The new local English demo runs 2:49. Upload it to YouTube with **Public** visibility, verify playback while signed out and enter the URL in Devpost. |
+| Demo video under three minutes | The new local English demo runs 2:50. Upload it to YouTube with **Public** visibility, verify playback while signed out and enter the URL in Devpost. |
 | Category and team | Select Developer Tooling & Host Tools on Devpost. Check accepted invitations and representation in Manage Team if entering as a team. |
 
 A project can win one overall prize, one bonus and one community choice prize.

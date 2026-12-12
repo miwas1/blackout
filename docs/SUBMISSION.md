@@ -65,7 +65,7 @@ make
 
 **New project.** Blackout was created in the submission period. The first local commit is dated 9 December 2026. The project includes the target interposer, Linux reconstruction and replay engine, test workloads, offline reports and codelab.
 
-**Evidence of QNX use.** Our Linux host tests applications inside QNX 8.0.0. The Makefile cross-builds target C with `qcc -Vgcc_ntox86_64`. The guest is built with `mkqnximage`. See `target/libblackout.c` for the snapshot hold and release handling, `target/blackout-helper.c` for the filesystem-flag checks, and `blackout/pipeline.py` for live VM cuts and replay. At 1:16 in the video the guest prints its OS version and the checker detects mismatched versions.
+**Evidence of QNX use.** Our Linux host tests applications inside QNX 8.0.0. The Makefile cross-builds target C with `qcc -Vgcc_ntox86_64`. The guest is built with `mkqnximage`. See `target/libblackout.c` for the snapshot hold and release handling, `target/blackout-helper.c` for the filesystem-flag checks, and `blackout/pipeline.py` for live VM cuts and replay. At 1:17 in the video the guest prints its OS version and the checker detects mismatched versions.
 
 **Try without an SDK.** Clone the repository and open `docs/demo-report/gateway-buggy.html` and `gateway-compare.html` in a browser. Select call 7 on the timeline. Run `make test` for host-only tests.
 
@@ -77,5 +77,5 @@ Checked against the [official rules](https://qnx.devpost.com/rules) on 11 Decemb
 
 - Publish the reviewed revision and verify anonymous access to the code, Apache-2.0 license, codelab and build instructions. Check sample report links after deployment.
 - Upload the new English demo to **public YouTube**. Verify playback signed out and put its watch link in the video field. The English captions are also burned in. A local file or repository link cannot complete this field.
-- Enter the tutorial link separately. Select one category. Confirm team membership, authority, ownership, third-party permissions, eligibility and any required disclosures. The demo has synthetic narration and no music.
+- Enter the tutorial link separately. Select one category. Confirm team membership, authority, ownership, third-party permissions, eligibility and any required disclosures. The demo's narration is synthetic, generated with ElevenLabs, and it has no music.
 - Submit before **15 December 2026 at 20:00 Lagos time**. Keep the tested project freely accessible through **29 January 2027 at 23:00 Lagos time**.
