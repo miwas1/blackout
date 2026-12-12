@@ -41,6 +41,8 @@ A live reboot can match several reconstructed images. We distinguish exact check
 
 The project was built during the hackathon in December 2026. The current model covers one recorded workload, one writer at a time, one Power-Safe data filesystem and supported calls in dynamically linked programs. The rules are supplied by the developer. VM termination models sudden power loss. Physical storage faults and concurrent writers require other tests.
 
+**AI assistance.** We used AI coding assistants, including Claude Code and OpenAI Codex, to help write and review the code, tests, documentation, the guide's translations and the demo video. The narration voice is generated with ElevenLabs. Every number and every output shown comes from a real run on QNX 8.0 that a command in the repository reproduces.
+
 ## Form links and build instructions
 
 - **Public repository** [miwas1/blackout](https://github.com/miwas1/blackout) · Apache-2.0
