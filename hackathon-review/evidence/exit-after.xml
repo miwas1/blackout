@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="blackout.review-exit" tests="2" failures="0" errors="1" skipped="0">
-  <testcase classname="blackout.review-exit" name="network and credentials are the same version" />
-  <testcase classname="blackout.review-exit" name="Live cut after call 2, after waiting past the snapshot period lacks a matching analysed state.">
-    <error type="incomplete" message="Live cut after call 2, after waiting past the snapshot period lacks a matching analysed state." />
-  </testcase>
-</testsuite>

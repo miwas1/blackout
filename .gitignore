@@ -45,3 +45,6 @@ demos/sqlite/vendor/
 
 # Open-source projects under test, fetched by oss/fetch.sh
 oss/vendor/
+
+# Independent pre-submission review and its reproduction scripts: kept locally, not published.
+/hackathon-review/
