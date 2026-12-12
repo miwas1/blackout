@@ -254,7 +254,7 @@ make sqlite
 
       <section id="validation" aria-labelledby="validation-title" class="doc-section">
         <h2 id="validation-title">Validation on QNX</h2>
-        <p>In an earlier 330-cut sweep, all 330 boots passed filesystem, mount and recovery checks. Application rules exposed failures on 49 of those same boots. Ten depended on an acknowledgment. These controlled cases include repeated interruptions and deliberately faulty workloads.</p>
+        <p>In an earlier 330-cut sweep, each scenario's recovery command succeeded on all 330 boots. Application rules exposed failures on 49 of those same boots. Ten depended on an acknowledgment. These controlled cases include repeated interruptions and deliberately faulty workloads.</p>
         <p><a href="reports/gateway-buggy.html#cut-pair-8">Compare two live cuts at call 8</a> · <a href="reports/gateway-compare.html">Compare the gateway builds</a></p>
         <p>All 15 bundled scenarios matched their expected results on QNX 8.0. Across the campaign, 25 live cuts confirmed 32 of 38 findings, including cuts that waited for a snapshot before a later acknowledgment. A call-by-call sweep found that all 330 cuts produced recovery and check outcomes allowed by the model.</p>
         <div class="code-block" data-language="Shell"><pre><code>make test

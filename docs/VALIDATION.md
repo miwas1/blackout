@@ -105,10 +105,10 @@ recovery and rule outputs and the set of compatible states before exporting a ro
 
 | Check applied to the same 330 interrupted guests | Count |
 |---|---:|
-| Filesystem check, mount and application recovery all succeeded | 330 |
+| The scenario's recovery command succeeded | 330 |
 | A plain application rule failed | 39 |
 | Only an applicable acknowledgment rule failed | 10 |
-| Boots passing restart checks and failing an application rule | **49** |
+| Boots where recovery succeeded and an application rule failed | **49** |
 | Scenarios with at least one such boot | **8 of 15** |
 | Outputs consistent with multiple reconstructed images | 97 |
 

@@ -29,7 +29,7 @@ A real-time gateway must resume useful service after an interruption. A boot che
 
 ### How we tested it
 
-In an archived sweep across 15 controlled scenarios, all 330 VM interruptions passed the filesystem, mount and application recovery checks. On those same boots, application rules exposed 49 failures across eight scenarios. Ten became failures only because the application had already reported success. These counts include repeated cuts and deliberately faulty programs. They measure the difference between two checks on identical boots. They cannot estimate a field failure rate.
+In an archived sweep across 15 controlled scenarios, each scenario's recovery command succeeded on all 330 VM interruptions. On those same boots, application rules exposed 49 failures across eight scenarios. Ten became failures only because the application had already reported success. These counts include repeated cuts and deliberately faulty programs. They measure the difference between two checks on identical boots. They cannot estimate a field failure rate.
 
 Our separate scenario suite includes a prepaid meter, an application installer, diagnostic logging, telemetry, an alarm audit trail, gateway configuration and a ledger built with upstream SQLite. All 15 scenarios matched the published expectations. Across 672 reachable pairs, the suite reported 38 findings. Twenty-five live VM cuts confirmed 32 of those findings. The other six exercise retry behavior across another reboot. [Methods, results and reproducible commands](https://github.com/miwas1/blackout/blob/main/docs/VALIDATION.md)
 

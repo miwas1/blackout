@@ -18,8 +18,8 @@ helper runs inside the guest. Ship your normal QNX application build to producti
 
 QNX Global Hackathon entry in **Developer Tooling & Host Tools**.
 
-**What a reboot alone missed.** In a [controlled sweep of 15 scenarios](docs/VALIDATION.md#paired-results),
-all 330 interrupted VMs passed filesystem, mount and recovery checks. On the same boots,
+**What a clean recovery missed.** In a [controlled sweep of 15 scenarios](docs/VALIDATION.md#paired-results),
+each scenario's recovery command succeeded on all 330 interrupted VMs. On the same boots,
 49 failed application rules. Ten failures were visible only because the workload had
 reported success. Several demos deliberately contain faults. The counts describe
 individual test outcomes.
