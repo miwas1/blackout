@@ -65,18 +65,20 @@ the same across deployments, so the links in the repository README continue to w
 
 ### Upload a ZIP in the console
 
-From the repository root, build and package the site. The resulting archive has `index.html`
-at its root.
+The console treats an uploaded ZIP as source. It needs `amplify.jsonc` with a `deploy`
+section at the root of the archive, or the deployment fails with "No build configuration was
+found for this deployment". From the repository root, build the guide, then package it:
 
 ```sh
 node site/build.mjs
-(cd site/dist && python3 -m zipfile -c ../blackout-docs.zip .)
+python3 site/package.py
 ```
 
-In the Amplify console open **blackout-docs**, choose **Deployments** → **New deployment**,
-and select the existing environment. If the console offers a prebuilt upload, select
-`site/blackout-docs.zip` and deploy. For console setups that only offer a source upload,
-use the CLI above to deploy the prebuilt site. [AWS manual deployment guide](https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html)
+`site/blackout-docs.zip` holds a generated `amplify.jsonc` and the built guide under `site/`.
+Its install step does nothing and its build only copies `site/` to `dist/`, the output
+directory, so the service needs no Node.js. In the Amplify console open **blackout-docs**,
+choose **Deployments** → **New deployment**, select the environment and upload the archive.
+[AWS manual deployment guide](https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html)
 
 If the console uses a connected Git branch, push the committed site changes to the branch
 tracked by the intended environment. The checked-in `amplify.jsonc` tells Amplify to run
