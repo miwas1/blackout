@@ -8,6 +8,7 @@ passes the filesystem's flushes through to QEMU.
 import atexit
 import grp
 import os
+import select
 import shutil
 import signal
 import socket
@@ -119,6 +120,7 @@ class Guest:
         self.memory = memory
         self.port = None
         self.pid = None
+        self.pidfile = os.path.join(self.run_dir, "qemu.pid")
 
     # -- lifecycle --
 
@@ -135,7 +137,8 @@ class Guest:
         last_err = ""
         for attempt in range(2):
             self.port = _reserve_port()
-            args = ["qemu-system-x86_64", "-smp", str(self.smp), *cpu, "-m", self.memory,
+            self.vm_name = "blackout-" + os.urandom(16).hex()
+            args = ["qemu-system-x86_64", "-name", self.vm_name, "-smp", str(self.smp), *cpu, "-m", self.memory,
                     "-drive", "file=sys.qcow2,if=ide,id=drv0",
                     "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22" % self.port,
                     "-device", "virtio-net-pci,netdev=net0,mac=" + MAC,
@@ -149,28 +152,36 @@ class Guest:
                 f.write("#!/bin/bash\ncd %s || exit 1\nexec %s\n"
                         % (_quote(self.run_dir), " ".join(_quote(a) for a in args)))
             os.chmod(script, 0o755)
-            proc = subprocess.run([*prefix, script], stdin=subprocess.DEVNULL,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            pidfile = os.path.join(self.run_dir, "qemu.pid")
-            for _ in range(100):
-                if os.path.exists(pidfile) and os.path.getsize(pidfile):
-                    break
-                time.sleep(0.05)
-            else:
-                last_err = proc.stdout.decode("utf-8", "replace").replace("\0", "").strip()
-                _release_port(self.port)
-                self.port = None
-                if attempt == 0 and "hostfwd" in last_err.lower():
-                    continue
-                raise GuestError("QEMU did not start: %s" % last_err)
+            pidfile = self.pidfile
+            self._launching = True
+            with _lock:
+                _live.add(self)
+            try:
+                proc = subprocess.run([*prefix, script], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                for _ in range(100):
+                    if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                        break
+                    time.sleep(0.05)
+                else:
+                    last_err = proc.stdout.decode("utf-8", "replace").replace("\0", "").strip()
+                    with _lock:
+                        _live.discard(self)
+                    _release_port(self.port)
+                    self.port = None
+                    if attempt == 0 and "hostfwd" in last_err.lower():
+                        continue
+                    raise GuestError("QEMU did not start: %s" % last_err)
+                with open(pidfile) as f:
+                    self.pid = int(f.read().strip())
+                self._launching = False
+            except BaseException:
+                self.kill()
+                raise
             break
-        with open(pidfile) as f:
-            self.pid = int(f.read().strip())
-        with _lock:
-            _live.add(self)
         try:
             self._wait_ssh()
-        except Exception:
+        except BaseException:
             self.kill()
             raise
         return self
@@ -206,21 +217,53 @@ class Guest:
             _live.discard(self)
         port, self.port = self.port, None
         pid, self.pid = self.pid, None
+        if pid is None and getattr(self, "_launching", False):
+            self._launching = False
+            try:
+                with open(self.pidfile) as f:
+                    pid = int(f.read().strip())
+            except (ValueError, OSError):
+                pass
+        # Only clean up a process started in this instance. A leftover
+        # pidfile may name an unrelated process after PID reuse.
+        pidfd = None
         try:
             if pid is None:
                 return
             try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
+                if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+                    pidfd = os.pidfd_open(pid)
+                proc = "/proc/%d" % pid
+                with open(proc + "/cmdline", "rb") as f:
+                    args = f.read().split(b"\0")
+                if (os.path.basename(args[0]) != b"qemu-system-x86_64" or
+                        args[1:3] != [b"-name", self.vm_name.encode()]):
+                    raise GuestError("refusing to stop a process that does not own this guest")
+                if pidfd is not None:
+                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                    ready, _, _ = select.select([pidfd], [], [], timeout)
+                    if not ready:
+                        raise GuestError("timed out waiting for QEMU to stop")
+                    return
+                else:
+                    os.kill(pid, signal.SIGKILL)
+            except (FileNotFoundError, ProcessLookupError):
                 return
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 try:
                     os.kill(pid, 0)
-                except OSError:
-                    break
+                except ProcessLookupError:
+                    return
                 time.sleep(0.02)
         finally:
+            if pidfd is not None:
+                os.close(pidfd)
+            if pid is not None:
+                try:
+                    os.unlink(self.pidfile)
+                except FileNotFoundError:
+                    pass
             _release_port(port)
 
     # -- talking to the guest --

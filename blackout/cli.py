@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import __version__, pipeline, scenario, wlog
+from . import __version__, guest, pipeline, scenario, wlog
 from .explain import (ack_label, call_label, cell_statuses, cut_range, cut_timing, finding_sentences,
                       headline, live_sentence, problem_counts, problems, replay_command)
 from .guest import GuestError, GuestImage
@@ -173,7 +173,7 @@ def print_doctor(res, as_json=False, out=None):
         print(json.dumps(res, indent=2), file=out)
         return
     for item in res["checks"]:
-        tag = "PASS" if item["ok"] else "FAIL"
+        tag = "PASS" if item["ok"] else ("WARN" if item.get("optional") else "FAIL")
         print("%-4s  %-14s %s" % (tag, item["name"], item["detail"]), file=out)
         if not item["ok"] and item.get("fix"):
             print("      fix: %s" % item["fix"], file=out)
@@ -303,6 +303,7 @@ def main(argv=None):
         print_summary(doc, verbose=args.verbose)
         return exit_status(doc)
     except KeyboardInterrupt:
+        guest._kill_leftovers()
         print("\nblackout: interrupted", file=sys.stderr)
         return 130
     except (scenario.ScenarioError, pipeline.PipelineError, GuestError, wlog.LogError,

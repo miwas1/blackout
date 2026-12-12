@@ -12,6 +12,7 @@ Beside that reconstruction there is the real thing: live_cut runs the workload a
 it at one call, kills QEMU, and recovers on the disk that was left. docs/DESIGN.md has the
 whole picture.
 """
+from collections import Counter
 import fcntl
 import grp
 import json
@@ -25,7 +26,7 @@ from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 
-from . import disk, model, report, scenario, trace, wlog
+from . import disk, evidence, model, report, scenario, trace, wlog
 from .explain import ack_label, cut_timing
 from .explain import problems as explain_problems
 from .guest import GUEST_BIN, GUEST_DIR, ROOT, Guest, GuestError, GuestImage, logged_disk, plain_disk
@@ -192,6 +193,10 @@ def record(scn, out_dir, image, say):
     say("record: booting QNX 8.0 with a %d MiB data disk logged on the host" % scn.disk_mib)
     guest = Guest(rec, image, logged_disk(data, log)).start()
     try:
+        rc, identity = guest.run("uname -s && uname -r && uname -m")
+        identity = identity.decode("utf-8", "replace").splitlines()
+        if rc or len(identity) != 3 or identity[0] != "QNX" or not identity[1].startswith("8.0"):
+            raise PipelineError("record: could not verify QNX 8.0 guest identity")
         archived = {name: os.path.join(files_dir, name) for name in scn.files}
         guest.push({**_target_tools(), **archived}, GUEST_BIN)
         say("record: formatting fs-qnx6, running setup, then the workload under libblackout.so")
@@ -210,7 +215,7 @@ def record(scn, out_dir, image, say):
         guest.kill()
         _unlink_quiet(os.path.join(rec, "sys.qcow2"))
     return {"dir": rec, "base": base, "log": log, "layout": layout,
-            "workload_status": status["workload"]}
+            "workload_status": status["workload"], "identity": identity}
 
 
 # ---------------------------------------------------------------- rebuild
@@ -232,6 +237,16 @@ def rebuild(scn, out_dir, rec, say):
         if match:
             released[(event.pid, int(match[1]))] = event.flags
     issues = {}
+    # Each release settles the *last* pending call from that process. Earlier
+    # calls in the same hold legitimately have no recoverable snapshot.
+    pending = {}
+    for call in tr.calls:
+        if call.held:
+            pending[call.pid] = call.k
+            if (call.pid, call.seq) in released:
+                pending.pop(call.pid)
+    for k in pending.values():
+        issues[k] = "held writes have no observed release before process exit"
     for call in tr.calls:
         key = (call.pid, call.seq)
         if call.held and key not in released:
@@ -496,7 +511,36 @@ def _stop_for_cut(guest, run, script, after_call, wait_timer, say):
     return tr
 
 
-def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print, *, snapshot_after=None):
+def _check_live_trace(doc, tr, after_call):
+    """Require the same prefix, ignoring volatile process IDs, descriptors and marker flags."""
+    def signature(name, detail, ret, errno, held, own_sync):
+        size = ret if name in ("write", "pwrite", "writev") else None
+        return name, detail, ret < 0, errno if ret < 0 else 0, size, held, own_sync
+
+    if len(tr.calls) != after_call or after_call > len(doc["calls"]):
+        raise PipelineError("live workload changed length before the requested boundary")
+    for c, saved in zip(tr.calls, doc["calls"]):
+        if signature(c.name, c.detail, c.ret, c.errno, c.held, c.own_sync) != signature(
+                saved["name"], saved["detail"], saved["ret"], saved["errno"],
+                saved["under_hold"], saved["own_sync"]):
+            raise PipelineError("live workload diverged at call %d, cannot attach this cut" % c.k)
+    # Release sequence numbers change when a staged pause adds trace events.
+    events = ("hold", "release", "mmap")
+    expected = [(e["after_call"], e["name"], e["detail"].split(" settles=")[0])
+                for e in doc.get("events", []) if e["name"] in events and e["after_call"] <= after_call]
+    actual = [(e.after_call, e.name, e.detail.split(" settles=")[0]) for e in tr.events if e.name in events]
+    if expected != actual:
+        raise PipelineError("live workload has different snapshot holds or mappings")
+
+
+def _verify_inputs(doc, scn, image):
+    recorded = doc.get("provenance")
+    if recorded and (recorded["files"] != evidence.inputs(scn.files) or
+                     recorded["guest"] != evidence.guest_inputs(image, _target_tools())):
+        raise PipelineError("guest, tools or archived files changed since this recording")
+
+
+def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print, *, snapshot_after=None, recorded=None):
     """A real power cut. Nothing is forced and nothing is reconstructed.
 
     The workload runs under the interposer's cut mode, which stops the process that is about
@@ -542,6 +586,8 @@ def live_cut(scn, out_dir, image, after_call, wait_timer=False, say=print, *, sn
     finally:
         guest.kill()  # the power cut
         _unlink_quiet(os.path.join(run, "sys.qcow2"))
+    if recorded is not None:
+        _check_live_trace(recorded, tr, after_call)
     say("live cut: QEMU killed; booting a fresh QNX guest on the disk it left")
     result = _recover_state(scn, os.path.join(run, "recover"), image, data, do_retry=False)
     result.update({"after_call": after_call, "waited_for_timer": wait_timer,
@@ -636,7 +682,8 @@ def link_live(doc):
             status = "other state"
         else:
             status = "unexpected"
-        f["live"].update(status=status, matching_calls=cut["matching_calls"])
+        f["live"].update(status=status, matching_calls=cut["matching_calls"], match=cut["match"],
+                         compatible_images=len({states[k] for k in cut["matching_calls"]}))
 
 
 def _store_live(doc, result):
@@ -667,8 +714,10 @@ def cut(out_dir, image, after_call, wait_timer=False, say=print, *, snapshot_aft
         raise PipelineError("--snapshot-after must be at least 1 and less than --after")
     if snapshot_after is not None and wait_timer:
         raise PipelineError("choose either --wait or --snapshot-after")
-    result = live_cut(scenario_of(doc, out_dir), out_dir, image, after_call, wait_timer, say,
-                      snapshot_after=snapshot_after)
+    scn = scenario_of(doc, out_dir)
+    _verify_inputs(doc, scn, image)
+    result = live_cut(scn, out_dir, image, after_call, wait_timer, say,
+                      snapshot_after=snapshot_after, recorded=doc)
     _store_live(doc, result)
     judge_doc(doc)
     write_reports(doc, out_dir, shown_dir)
@@ -691,11 +740,12 @@ def confirm(out_dir, image, jobs=2, say=print):
         say("confirm: no finding here has a live cut to run")
         return doc
     scn = scenario_of(doc, out_dir)
+    _verify_inputs(doc, scn, image)
     say("confirm: %d live power cut(s) to run" % len(plans))
     failures = []
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         futures = {pool.submit(live_cut, scn, out_dir, image, k, wait, say,
-                               snapshot_after=snapshot): (k, wait, snapshot) for k, wait, snapshot in plans}
+                               snapshot_after=snapshot, recorded=doc): (k, wait, snapshot) for k, wait, snapshot in plans}
         for future in as_completed(futures):
             try:
                 result = future.result()
@@ -729,6 +779,7 @@ def recovery_cut(out_dir, image, state_after, recovery_after=None, workload_cut=
     with open(os.path.join(out_dir, "results.json")) as f:
         doc = judge_doc(json.load(f))
     scn = scenario_of(doc, out_dir)
+    _verify_inputs(doc, scn, image)
     if not scn.recover:
         raise PipelineError("this scenario needs a recovery command")
     calls = doc["calls"]
@@ -808,6 +859,11 @@ def judge_doc(doc):
     missing = {c["k"]: c.get("snapshot_error") or "snapshot marker missing"
                for c in calls if c.get("snapshot_error") or
                (c["state"] is None and (not c.get("under_hold") or c["k"] in released))}
+    # Also protect reports and CI gate comparisons of older saved runs.
+    for i, call in enumerate(calls):
+        if (call.get("under_hold") and not call["state"] and
+                (i + 1 == len(calls) or not calls[i + 1].get("under_hold"))):
+            missing.setdefault(call["k"], "held writes have no observed release before process exit")
     verdict = model.judge(len(calls), states, sync_points, acks, rules, doc["states"],
                           workload_status=doc.get("workload_status", 0),
                           retry_rules=retry_rules or None,
@@ -829,6 +885,9 @@ def judge_doc(doc):
     doc["missing_snapshots"] = [{"call": k, "reason": reason} for k, reason in sorted(missing.items())]
     doc["incomplete"] = verdict.incomplete + [
         "Call %d could not be reconstructed (%s)." % (k, reason) for k, reason in sorted(missing.items())]
+    if not calls:
+        doc["incomplete"].append("No file-changing calls captured. Verify a dynamically linked writer, "
+                                 "the mount path and LD_PRELOAD before relying on this run.")
     mmap_events = [e for e in doc.get("events", []) if e["name"] == "mmap"]
     if mmap_events:
         paths = []
@@ -884,11 +943,13 @@ def run(scn, out_dir, image, jobs=4, say=print):
     scn = replace(scn, rules=expand_rules(scn.rules, acks), files={
         name: os.path.join(out_dir, "files", name) for name in scn.files})
     results = recover(scn, out_dir, image, states, jobs, say)
+    system, release, machine = rec["identity"]
     doc = {
         "blackout": 2,
+        "provenance": evidence.provenance(scn, image, _target_tools(), scn.files),
         "scenario": scn.to_json(),
         "rule_templates": rule_templates,
-        "target": {"os": "QNX 8.0", "arch": "x86_64", "filesystem": "fs-qnx6", "machine": "QEMU"},
+        "target": {"os": system + " " + release, "arch": machine, "filesystem": "fs-qnx6", "machine": "QEMU"},
         "workload_status": rec["workload_status"],
         "program_output": tr.program_output(),
         "calls": [{"k": c.k, "name": c.name, "detail": c.detail, "ret": c.ret, "errno": c.errno,
@@ -932,7 +993,9 @@ def check_regression(baseline, candidate):
     def contract(doc):
         scn = doc["scenario"]
         fields = ("workload", "setup", "recover", "retry", "mount", "disk_mib", "acks")
-        return ([scn.get(field) for field in fields], doc.get("target"),
+        prov = doc.get("provenance", {})
+        return ([scn.get(field) for field in fields], doc.get("target"), scn.get("timeout", 60),
+                [prov.get(k) for k in ("checks", "fixtures", "guest")],
                 scn.get("retry_statuses", [0]),
                 [scenario.Rule.from_json(r).to_json()
                  for r in doc.get("rule_templates", scn["rules"])],
@@ -942,12 +1005,20 @@ def check_regression(baseline, candidate):
         return {(a["name"], a.get("id", "")) for a in doc["acks"]}
 
     def recovery_coverage(doc):
-        return {(cut["waited_for_timer"], frozenset(cut["rules"]))
-                for cut in doc.get("recovery_cuts", []) if cut["analysed"]}
+        def trial_key(cut):
+            workload_cut = cut.get("workload_cut", cut.get("state_after", 0))
+            operations = tuple(sorted((a["name"], a.get("id", "")) for a in doc["acks"]
+                                      if a["after_call"] <= workload_cut))
+            return (cut.get("state_after"), workload_cut, operations, cut["recovery_after"],
+                    cut["waited_for_timer"], tuple(sorted(cut["rules"])))
+        return Counter(trial_key(c) for c in doc.get("recovery_cuts", []) if c["analysed"])
+
+    def identity(f):
+        return (f["class"], f.get("rule_template") or f["rule"], f.get("operation_id") or "",
+                f["certain"])
 
     def evidence(doc):
-        ordinary = {(f["class"], f.get("rule_template") or f["rule"], f.get("operation_id") or "",
-                     f["certain"]) for f in doc["findings"]}
+        ordinary = {identity(f) for f in doc["findings"]}
         for cut in doc.get("recovery_cuts", []):
             ordinary.update(("recovery cut", f.get("rule_template") or f["rule"],
                              f.get("operation_id") or "", True) for f in cut["violations"])
@@ -961,11 +1032,17 @@ def check_regression(baseline, candidate):
     if missing:
         return 3, ["Candidate is missing acknowledgment %s%s." % (name, (" for " + op) if op else "")
                    for name, op in sorted(missing)]
-    candidate_trials = recovery_coverage(candidate)
-    if any(not any(waited == candidate_wait and rules <= candidate_rules
-                   for candidate_wait, candidate_rules in candidate_trials)
-           for waited, rules in recovery_coverage(baseline)):
+    if recovery_coverage(baseline) - recovery_coverage(candidate):
         return 3, ["Candidate is missing recovery-cut coverage present in the baseline."]
+    # A fix can remove the finding entirely. For persisting identities, retain
+    # at least the previous confirmation count, capped at the remaining findings.
+    def confirmed(doc):
+        return Counter(identity(f) for f in doc["findings"]
+                       if (f.get("live") or {}).get("status") == "confirmed")
+
+    remaining = Counter(identity(f) for f in candidate["findings"])
+    if (confirmed(baseline) & remaining) - confirmed(candidate):
+        return 3, ["Candidate dropped live confirmation for a persisting finding. Run confirm."]
     old = evidence(baseline)
     regressions = {(cls, rule, op) for cls, rule, op, certain in evidence(candidate) - old
                    if certain or (cls, rule, op, True) not in old}
@@ -1021,7 +1098,7 @@ def replay(out_dir, which, image, command=None, say=print):
                                % (GUEST_BIN, disk.GUEST_FS_DEV, _sh_quote(scn["mount"])))
         if rc:
             raise PipelineError("replay could not mount the disk: " + output.decode(errors="replace"))
-        say("replay: the disk is mounted at %s, exactly as the power cut left it." % scn["mount"])
+        say("replay: mounted a disposable copy at %s." % scn["mount"])
         if scn["recover"]:
             say("replay: recovery has NOT been run. The scenario's recovery command is:  %s"
                 % scn["recover"])
@@ -1142,4 +1219,8 @@ def doctor():
         "built in %s" % build_dir if built else "missing libblackout.so or blackout-helper",
         "" if built else "source %s/qnxsdp-env.sh && make" % qnx_base)
 
-    return {"ok": all(c["ok"] for c in checks), "checks": checks}
+    for c in checks:
+        if c["name"] == "kvm" and not c["ok"]:
+            c["optional"] = True
+            c["detail"] += ". Falling back to slower emulation."
+    return {"ok": all(c["ok"] or c.get("optional", False) for c in checks), "checks": checks}
