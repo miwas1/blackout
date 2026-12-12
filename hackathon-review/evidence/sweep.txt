@@ -1,0 +1,20 @@
+Scenario                                cuts   healthy     plain  ack_only    missed ambiguous
+alarm-audit-trail                         10        10         4         0         4         0
+alarm-audit-trail-fixed                   10        10         0         0         0         0
+diagnostic-log-rotation                   22        22         8         0         8         1
+diagnostic-log-rotation-fixed             24        24         0         0         0         7
+gateway-config-update                     18        18         6         0         6         2
+gateway-config-update-fixed               12        12         0         0         0         0
+infotainment-app-update                   24        24        13         0        13         8
+infotainment-app-update-fixed             34        34         0         0         0        17
+prepaid-meter-recharge                    12        12         6         0         6         0
+prepaid-meter-recharge-fixed              16        16         0         0         0        10
+sqlite-ledger-sync-extra                  38        38         0         0         0        13
+sqlite-ledger-sync-full                   36        36         0         1         1        13
+sqlite-ledger-sync-off                    34        34         0         1         1        13
+telemetry-queue                           22        22         2         8        10         4
+telemetry-queue-fixed                     18        18         0         0         0         9
+Total                                    330       330        39        10        49        97
+Scenarios with missed failures 8 of 15
+Missed = healthy boots failing a plain rule or only an applicable acknowledgment rule.
+Ambiguous = recovery and rule output match more than one distinct reconstructed state.

@@ -1,0 +1,192 @@
+{
+  "blackout": 2,
+  "scenario": {
+    "name": "gateway-config-update-fixed",
+    "source": "demos/config/update-fixed.yml",
+    "disk_mib": 64,
+    "mount": "/cfg",
+    "setup": "cfgupd init",
+    "workload": "cfgupd apply 2",
+    "recover": "cfgupd recover",
+    "timeout": 60,
+    "acks": {
+      "applied": "CONFIG APPLIED"
+    },
+    "rules": [
+      {
+        "name": "network and credentials are the same version",
+        "check": "cfgcheck consistent",
+        "after_ack": null,
+        "applies_from": 0
+      },
+      {
+        "name": "an acknowledged configuration survives",
+        "check": "cfgcheck version-at-least 2",
+        "after_ack": "applied",
+        "applies_from": 5
+      }
+    ]
+  },
+  "rule_templates": [
+    {
+      "name": "network and credentials are the same version",
+      "check": "cfgcheck consistent",
+      "after_ack": null
+    },
+    {
+      "name": "an acknowledged configuration survives",
+      "check": "cfgcheck version-at-least 2",
+      "after_ack": "applied"
+    }
+  ],
+  "target": {
+    "os": "QNX 8.0",
+    "arch": "x86_64",
+    "filesystem": "fs-qnx6",
+    "machine": "QEMU"
+  },
+  "workload_status": 0,
+  "program_output": "CONFIG APPLIED version=2\n",
+  "calls": [
+    {
+      "k": 1,
+      "name": "open",
+      "detail": "/cfg/network.conf O_CREAT O_TRUNC",
+      "ret": 4,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": null
+    },
+    {
+      "k": 2,
+      "name": "write",
+      "detail": "/cfg/network.conf bytes=54",
+      "ret": 54,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": null
+    },
+    {
+      "k": 3,
+      "name": "open",
+      "detail": "/cfg/credentials.conf O_CREAT O_TRUNC",
+      "ret": 4,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": null
+    },
+    {
+      "k": 4,
+      "name": "write",
+      "detail": "/cfg/credentials.conf bytes=24",
+      "ret": 24,
+      "errno": 0,
+      "own_sync": false,
+      "under_hold": true,
+      "state": "a385442e6011"
+    },
+    {
+      "k": 5,
+      "name": "fsync",
+      "detail": "/cfg",
+      "ret": 0,
+      "errno": 0,
+      "own_sync": true,
+      "under_hold": false,
+      "state": "a385442e6011"
+    }
+  ],
+  "initial_state": "35310518cb3a",
+  "events": [
+    {
+      "after_call": 0,
+      "name": "hold",
+      "detail": "/cfg"
+    },
+    {
+      "after_call": 4,
+      "name": "release",
+      "detail": "devctl settles=5"
+    }
+  ],
+  "acks": [
+    {
+      "name": "applied",
+      "after_call": 5
+    }
+  ],
+  "write_log": {
+    "entries": 31,
+    "writes": 24,
+    "flushes": 7
+  },
+  "states": {
+    "35310518cb3a": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 1, credentials.conf version 1, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 1"
+        },
+        "an acknowledged configuration survives": {
+          "ok": false,
+          "status": 1,
+          "output": "FAIL: configuration is version 1, expected at least 2"
+        }
+      }
+    },
+    "a385442e6011": {
+      "analysed": true,
+      "chkqnx6fs": {
+        "status": 0,
+        "output": ""
+      },
+      "mount": {
+        "status": 0,
+        "output": ""
+      },
+      "recover": {
+        "status": 0,
+        "output": "network.conf version 2, credentials.conf version 2, 0 leftover file(s) removed"
+      },
+      "rules": {
+        "network and credentials are the same version": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        },
+        "an acknowledged configuration survives": {
+          "ok": true,
+          "status": 0,
+          "output": "OK: both files are version 2"
+        }
+      }
+    }
+  },
+  "not_analysed": [],
+  "pairs_checked": 7,
+  "pairs_unanalysed": 0,
+  "findings": [],
+  "notes": [],
+  "missing_snapshots": [],
+  "incomplete": [],
+  "live_cuts": [],
+  "problems": [],
+  "results_dir": "runs/fixed"
+}
